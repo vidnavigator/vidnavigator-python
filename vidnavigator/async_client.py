@@ -297,6 +297,7 @@ class AsyncVidNavigatorClient:
         what_to_extract: Optional[str] = None,
         transcribe: bool = True,
         include_scenes: bool = False,
+        include_transcript: bool = True,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start a structured-data extraction job and return its handle immediately."""
@@ -307,6 +308,7 @@ class AsyncVidNavigatorClient:
             what_to_extract=what_to_extract,
             transcribe=transcribe,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
             webhook_url=webhook_url,
         ))
 
@@ -320,12 +322,14 @@ class AsyncVidNavigatorClient:
         transcribe: bool = True,
         include_usage: bool = False,
         include_scenes: bool = False,
+        include_transcript: bool = True,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
     ) -> models.ExtractionApiResponse:
         """Extract structured data from an online video and wait for the result.
 
-        ``include_scenes=True`` also fills the fields from what the video shows.
+        ``include_scenes=True`` also fills the fields from what the video shows;
+        with ``include_transcript=False``, from what it shows alone.
         """
         job = await self.submit_extract_video_data(
             video_url=video_url,
@@ -334,6 +338,7 @@ class AsyncVidNavigatorClient:
             what_to_extract=what_to_extract,
             transcribe=transcribe,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
             webhook_url=webhook_url,
         )
         return await job.result(timeout=timeout, include_usage=include_usage)
@@ -347,6 +352,7 @@ class AsyncVidNavigatorClient:
         what_to_extract: Optional[str] = None,
         include_usage: bool = False,
         include_scenes: bool = False,
+        include_transcript: bool = True,
     ) -> models.ExtractionApiResponse:
         """Extract structured data from an uploaded file. ``include_scenes=True`` also uses its scenes."""
         return await self._call(_core.extract_file_data(
@@ -356,6 +362,7 @@ class AsyncVidNavigatorClient:
             what_to_extract=what_to_extract,
             include_usage=include_usage,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
         ))
 
     # TikTok -----------------------------------------------------------------------

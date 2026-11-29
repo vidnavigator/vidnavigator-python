@@ -361,6 +361,7 @@ class VidNavigatorClient:
         what_to_extract: Optional[str] = None,
         transcribe: bool = True,
         include_scenes: bool = False,
+        include_transcript: bool = True,
         webhook_url: Optional[str] = None,
     ) -> Job:
         """Start a structured-data extraction job and return its handle immediately.
@@ -382,6 +383,7 @@ class VidNavigatorClient:
             what_to_extract=what_to_extract,
             transcribe=transcribe,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
             webhook_url=webhook_url,
         ))
 
@@ -395,6 +397,7 @@ class VidNavigatorClient:
         transcribe: bool = True,
         include_usage: bool = False,
         include_scenes: bool = False,
+        include_transcript: bool = True,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
     ) -> models.ExtractionApiResponse:
@@ -407,7 +410,8 @@ class VidNavigatorClient:
         With ``include_scenes=True`` the fields can also be filled from what
         the video shows (a price on screen, a product, a caption), not only
         from what is said; ``.frames_analyzed`` is then the number of frames
-        read.
+        read. Add ``include_transcript=False`` to fill them from what is shown
+        alone: what is said is neither fetched nor transcribed.
         """
         job = self.submit_extract_video_data(
             video_url=video_url,
@@ -416,6 +420,7 @@ class VidNavigatorClient:
             what_to_extract=what_to_extract,
             transcribe=transcribe,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
             webhook_url=webhook_url,
         )
         return job.result(timeout=timeout, include_usage=include_usage)
@@ -429,6 +434,7 @@ class VidNavigatorClient:
         what_to_extract: Optional[str] = None,
         include_usage: bool = False,
         include_scenes: bool = False,
+        include_transcript: bool = True,
     ) -> models.ExtractionApiResponse:
         """Extract structured data from an uploaded file, with a JSON Schema or from ``what_to_extract`` alone.
 
@@ -440,7 +446,8 @@ class VidNavigatorClient:
         With ``include_scenes=True`` the fields can also be filled from the
         scenes kept with the file; while the file has none, the call raises
         :class:`~vidnavigator.ScenesNotAvailableError` (see
-        :meth:`watch_file`).
+        :meth:`watch_file`). Add ``include_transcript=False`` to fill them from
+        the scenes alone.
         """
         return self._call(_core.extract_file_data(
             file_id=file_id,
@@ -449,6 +456,7 @@ class VidNavigatorClient:
             what_to_extract=what_to_extract,
             include_usage=include_usage,
             include_scenes=include_scenes,
+            include_transcript=include_transcript,
         ))
 
     # TikTok -----------------------------------------------------------------------

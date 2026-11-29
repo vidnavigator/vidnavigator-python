@@ -392,6 +392,8 @@ print(resp.frames_analyzed)      # 30
 
 Ask for the scenes when the answer may be on screen rather than spoken (the quantities of a recipe, a price, a slide, a caption), or when the video has little or no speech. When the video has no transcript, or no picture to read, the fields are extracted from the other source and `resp.transcript_error` or `resp.scenes_error` says why.
 
+Add `include_transcript=False` when only what is shown matters: the fields are then extracted from the scenes alone, and what is said is neither fetched nor transcribed. A picture that cannot be read then raises the error `watch_video` raises.
+
 What the scenes are billed: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 
 ### Schema format
@@ -497,7 +499,7 @@ resp = client.extract_file_data(
 )
 ```
 
-`include_scenes=True` also uses what the file shows, once its scenes have been analyzed: see [Scenes of a file](#scenes-of-a-file).
+`include_scenes=True` also uses what the file shows, once its scenes have been analyzed: see [Scenes of a file](#scenes-of-a-file). Add `include_transcript=False` to extract from the scenes alone.
 
 ### Token usage
 
@@ -1509,6 +1511,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 3.4.0
+
+- **Extraction from the picture alone:** `include_transcript=False` with `include_scenes=True`, on `extract_video_data`, `submit_extract_video_data`, `client.extract_video` and `extract_file_data`. What is said is neither fetched nor transcribed.
+- **Why a transcript is empty:** a video or a file without speech is a success, with an empty `transcript`. `data.transcript_error` says why on `transcribe_video`, on each video of a carousel and on `get_file`.
 
 ## What's new in 3.3.0
 
