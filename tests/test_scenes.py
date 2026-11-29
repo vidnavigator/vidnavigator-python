@@ -286,3 +286,54 @@ def test_async_client_has_the_same_methods():
     assert scenes.data.scenes_status == "completed" and aliased.data.scenes_status == "completed"
     # watch_file, then its alias: the same request both times.
     assert [(c[0], c[1]) for c in calls] == [(("POST", "/watch/file"), {"json_body": {"file_id": "f1"}})] * 2
+
+
+# ---------------------------------------------------------------------------
+# From the picture alone (include_transcript=False), and why a transcript is empty
+# ---------------------------------------------------------------------------
+
+PICTURE_ONLY = {"include_scenes": True, "include_transcript": False}
+
+
+def test_extract_video_data_from_the_picture_alone(client):
+    done = job("extract_video", "completed", result={"dish": "P"})
+    with patch.object(client, "_request", side_effect=[EXTRACT_ACCEPTED, done]) as req:
+        client.extract_video_data(video_url=VIDEO, schema=SCHEMA, timeout=5, **PICTURE_ONLY)
+    assert req.call_args_list[0][1]["json_body"] == {
+        "video_url": VIDEO, "transcribe": True, "schema": SCHEMA, **PICTURE_ONLY}
+
+
+def test_include_transcript_is_sent_only_when_false(client):
+    with patch.object(client, "_request", return_value=EXTRACT_ACCEPTED) as req:
+        client.submit_extract_video_data(video_url=VIDEO, schema=SCHEMA, include_scenes=True)
+    assert "include_transcript" not in req.call_args[1]["json_body"]
+
+
+def test_extract_file_data_from_the_scenes_alone(client, tmp_path):
+    with patch.object(client, "_request", return_value=FILE_EXTRACTION_WITH_SCENES) as req:
+        client.extract_file_data(file_id="f1", schema=SCHEMA, **PICTURE_ONLY)
+        assert req.call_args[1]["json_body"]["include_transcript"] is False
+        path = tmp_path / "schema.json"
+        path.write_text("{}")
+        client.extract_file_data(file_id="f1", schema_file=str(path), **PICTURE_ONLY)
+        assert req.call_args[1]["data"]["include_transcript"] == "false"
+
+
+def test_why_a_transcript_is_empty():
+    from vidnavigator.models import TranscribeAllVideosResponse, TranscriptResponse
+
+    why = {"error": "transcript_not_available", "message": "No speech was found in this video."}
+    single = TranscriptResponse(status="success", data={
+        "video_info": {"title": "T"}, "transcript": [], "transcript_error": why})
+    assert single.data.transcript == [] and single.data.transcript_error.error == "transcript_not_available"
+    carousel = TranscribeAllVideosResponse(status="success", data={
+        "carousel_info": {"total_items": 1}, "videos": [
+            {"index": 1, "status": "success", "transcript": [], "transcript_error": why}]})
+    assert carousel.data.videos[0].transcript_error.message == why["message"]
+    silent_file = FileResponse(status="success", data={
+        "file_info": {"id": "f1", "status": "completed", "has_transcript": False},
+        "transcript": [], "transcript_error": why})
+    assert silent_file.data.transcript == [] and silent_file.data.transcript_error.error == "transcript_not_available"
+    spoken = TranscriptResponse(status="success", data={
+        "video_info": {"title": "T"}, "transcript": [{"text": "Hi", "start": 0, "end": 1}]})
+    assert spoken.data.transcript_error is None

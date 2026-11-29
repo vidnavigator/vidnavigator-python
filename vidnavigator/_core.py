@@ -18,7 +18,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/3.3.0"
+USER_AGENT = "vidnavigator-python/3.4.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -286,6 +286,7 @@ def submit_extract_video_data(
     what_to_extract: Optional[str] = None,
     transcribe: bool = True,
     include_scenes: bool = False,
+    include_transcript: bool = True,
     webhook_url: Optional[str] = None,
 ) -> Request:
     fields = {
@@ -294,6 +295,7 @@ def submit_extract_video_data(
         "what_to_extract": what_to_extract,
         # Sent only when asked for: a request that does not use the scenes is the one it always was.
         "include_scenes": True if include_scenes else None,
+        "include_transcript": None if include_transcript else False,
         "webhook_url": webhook_url,
     }
     return _submit("extract_video", _schema_request(
@@ -309,6 +311,7 @@ def extract_file_data(
     what_to_extract: Optional[str] = None,
     include_usage: bool = False,
     include_scenes: bool = False,
+    include_transcript: bool = True,
 ) -> Request:
     _check_schema_args(schema, schema_file, what_to_extract)
     if schema_file is not None:
@@ -317,6 +320,8 @@ def extract_file_data(
             data["what_to_extract"] = what_to_extract
         if include_scenes:
             data["include_scenes"] = "true"
+        if not include_transcript:
+            data["include_transcript"] = "false"
         return Request("POST", "/extract/file", {"data": data}, _model(models.ExtractionApiResponse),
                        upload=_schema_upload(schema_file))
     payload: Dict[str, Any] = {"file_id": file_id, "include_usage": include_usage}
@@ -326,6 +331,8 @@ def extract_file_data(
         payload["what_to_extract"] = what_to_extract
     if include_scenes:
         payload["include_scenes"] = True
+    if not include_transcript:
+        payload["include_transcript"] = False
     return _json("POST", "/extract/file", payload, models.ExtractionApiResponse)
 
 

@@ -197,11 +197,20 @@ class CarouselInfo(BaseModel):
 TranscriptOutput = Union[List[TranscriptSegment], str]
 
 
+class WatchTranscriptError(BaseModel):
+    """Why a transcript is empty or missing (e.g. ``transcript_not_available``)."""
+
+    error: Optional[str] = None
+    message: Optional[str] = None
+
+
 class CarouselVideoResult(BaseModel):
     index: Optional[int] = None
     status: Optional[str] = None
     video_info: Optional[VideoInfo] = Field(None, alias="video_info")
     transcript: Optional[TranscriptOutput] = None
+    # Set when ``transcript`` is empty: the video has no sound, or nothing is said in it.
+    transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
     error: Optional[str] = None
     message: Optional[str] = None
 
@@ -840,6 +849,8 @@ class HealthEndpoint(BaseModel):
 class TranscriptData(BaseModel):
     video_info: VideoInfo = Field(alias="video_info")
     transcript: Optional[TranscriptOutput] = None
+    # Transcriptions only, when ``transcript`` is empty: the video has no sound, or nothing is said in it.
+    transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
 
 
 class TranscriptResponse(BaseModel):
@@ -856,13 +867,6 @@ class VideoScene(BaseModel):
     description: str = ""
     # Text readable on screen (captions, titles, signs), verbatim; empty when there is none.
     on_screen_text: str = Field("", alias="on_screen_text")
-
-
-class WatchTranscriptError(BaseModel):
-    """Why a watched video came back without a transcript (e.g. ``transcript_not_available``)."""
-
-    error: Optional[str] = None
-    message: Optional[str] = None
 
 
 class WatchData(BaseModel):
@@ -945,6 +949,8 @@ class FileResponseData(BaseModel):
 
     file_info: FileInfo = Field(alias="file_info")
     transcript: Optional[TranscriptOutput] = None
+    # Set when the file is completed and ``transcript`` is empty: no sound, or nothing is said in it.
+    transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
     scenes: Optional[List[VideoScene]] = None
     # The API sends it as ``file_info.frames_analyzed``; kept here for existing callers.
     frames_analyzed: Optional[int] = Field(None, alias="frames_analyzed")
