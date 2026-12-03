@@ -30,7 +30,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
-| TikTok LIVE transcription in real time (Enterprise plans) | Yes | -- |
+| TikTok LIVE transcription in real time | Yes | -- |
 | Tweet claim analysis | Yes | -- |
 | Background jobs for long media, with optional signed webhooks | Yes | -- |
 
@@ -136,7 +136,7 @@ for scene in resp.data.scenes:
 | Search TikTok by keyword | `search_tiktok` | when the job finishes |
 | Find TikTok LIVE rooms broadcasting now, with their stream URLs | `search_tiktok_live` | when the job finishes |
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
-| Transcribe a TikTok LIVE while it is on air (Enterprise plans) | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
+| Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
 | Find YouTube videos about a topic | `search_youtube` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1185,7 +1185,7 @@ Billing: 1 `residential_request` per room, 2 with `include_comments` (1 when the
 
 ## TikTok LIVE Transcription
 
-`start_tiktok_live_transcription` transcribes what is said in a TikTok LIVE room, as it is said. It starts a **session** on a room that is on air (by room id, by streamer, or by LIVE URL) and returns at once; the room is then transcribed until the LIVE ends, you stop the session, or `max_duration_minutes` is reached. Available on Enterprise plans.
+`start_tiktok_live_transcription` transcribes what is said in a TikTok LIVE room, as it is said. It starts a **session** on a room that is on air (by room id, by streamer, or by LIVE URL) and returns at once; the room is then transcribed until the LIVE ends, you stop the session, or `max_duration_minutes` is reached. How many rooms can be transcribed at once depends on the plan: see the [limits](https://docs.vidnavigator.com/api-reference/rate-limiting).
 
 ```python
 started = client.start_tiktok_live_transcription(username="tiktok", include_speakers=True)
@@ -1578,7 +1578,7 @@ One client can be reused for any number of calls. If you use threads, create one
 
 ## What's new in 3.5.0
 
-- **[TikTok LIVE transcription](#tiktok-live-transcription) in real time** (Enterprise plans): `start_tiktok_live_transcription` starts a session on a room that is on air, `stream_tiktok_live_transcription_events` yields each sentence as it is said (it reconnects and resumes by itself), `get_tiktok_live_transcription` and `iter_tiktok_live_transcription_segments` read it by polling, `list_tiktok_live_transcriptions` and `stop_tiktok_live_transcription` manage the sessions. On both clients.
+- **[TikTok LIVE transcription](#tiktok-live-transcription) in real time**: `start_tiktok_live_transcription` starts a session on a room that is on air, `stream_tiktok_live_transcription_events` yields each sentence as it is said (it reconnects and resumes by itself), `get_tiktok_live_transcription` and `iter_tiktok_live_transcription_segments` read it by polling, `list_tiktok_live_transcriptions` and `stop_tiktok_live_transcription` manage the sessions. On both clients.
 - **Two error classes:** `LiveEndedError` (the LIVE is not on air) and `TooManyActiveSessionsError` (the organization's own number of rooms at once is reached).
 - **Webhooks:** `construct_webhook_event` returns a `LiveTranscriptionWebhookEvent` for `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`.
 - **`get_usage`** reports `usage.live_transcription_hour`.

@@ -48,7 +48,7 @@ TEST_TWEET_ID = os.getenv("VIDNAVIGATOR_TWEET_ID")
 # A non-YouTube video that speech-to-text can process (e.g. a TikTok or Instagram reel).
 TEST_TRANSCRIBE_URL = os.getenv("VIDNAVIGATOR_TRANSCRIBE_URL")
 TEST_WATCH_URL = os.getenv("VIDNAVIGATOR_WATCH_URL")
-# TikTok LIVE transcription is opt-in: it needs an Enterprise key and transcribes a real LIVE.
+# TikTok LIVE transcription is opt-in: it transcribes a real LIVE and uses credits.
 # The room is VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID when set, else one found by LIVE search.
 LIVE_TRANSCRIBE_TESTS = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS")
 LIVE_TRANSCRIBE_ROOM_ID = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID")
@@ -471,7 +471,7 @@ def test_tiktok_live_room_unknown_is_not_found(client):
 
 live_transcription = pytest.mark.skipif(
     not LIVE_TRANSCRIBE_TESTS,
-    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (Enterprise key) to run the LIVE transcription tests",
+    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (uses credits) to run the LIVE transcription tests",
 )
 
 
