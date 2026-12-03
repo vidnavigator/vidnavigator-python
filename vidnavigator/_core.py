@@ -11,14 +11,15 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 from datetime import date, datetime
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Union
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/3.4.0"
+USER_AGENT = "vidnavigator-python/3.5.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -422,6 +423,12 @@ def submit_tiktok_live_search(
 LIVE_ROOM_TIMEOUT = 120.0
 
 
+def _check_one_live_target(room_id: Any, username: Any, url: Any) -> None:
+    given = [name for name, value in (("room_id", room_id), ("username", username), ("url", url)) if value]
+    if len(given) != 1:
+        raise ValueError("Pass exactly one of room_id, username or url")
+
+
 def get_tiktok_live_room(
     *,
     room_id: Optional[str] = None,
@@ -432,9 +439,7 @@ def get_tiktok_live_room(
     include_stream_urls: Optional[bool] = None,
     include_usage: bool = False,
 ) -> Request:
-    given = [name for name, value in (("room_id", room_id), ("username", username), ("url", url)) if value]
-    if len(given) != 1:
-        raise ValueError("Pass exactly one of room_id, username or url")
+    _check_one_live_target(room_id, username, url)
     payload = _with_optional(
         {},
         # A string: room ids have 19 digits, more than a JavaScript number holds.
@@ -476,6 +481,298 @@ def get_tiktok_live_search(task_id: str, *, cursor: Optional[str] = None, limit:
                            include_usage: bool = False) -> Request:
     return _tiktok_page(f"/tiktok/live/search/{task_id}", models.TikTokLiveSearchResponse, cursor, limit,
                         include_usage)
+
+
+# ---------------------------------------------------------------------------
+# TikTok LIVE transcription
+# ---------------------------------------------------------------------------
+
+LIVE_TRANSCRIBE_PATH = "/tiktok/live/transcribe"
+
+
+def start_tiktok_live_transcription(
+    *,
+    room_id: Optional[str] = None,
+    username: Optional[str] = None,
+    url: Optional[str] = None,
+    language: Optional[str] = None,
+    max_duration_minutes: Optional[int] = None,
+    include_partials: Optional[bool] = None,
+    include_speakers: Optional[bool] = None,
+    webhook_url: Optional[str] = None,
+) -> Request:
+    _check_one_live_target(room_id, username, url)
+    payload = _with_optional(
+        {},
+        # A string: room ids have 19 digits, more than a JavaScript number holds.
+        room_id=None if room_id is None else str(room_id),
+        username=username,
+        url=url,
+        language=language,
+        max_duration_minutes=max_duration_minutes,
+        include_partials=include_partials,
+        include_speakers=include_speakers,
+        webhook_url=webhook_url,
+    )
+    # The API looks the room up before it answers: the same wait as for a LIVE room.
+    return Request(
+        "POST", LIVE_TRANSCRIBE_PATH, {"json_body": payload, "min_timeout": LIVE_ROOM_TIMEOUT},
+        _model(models.LiveTranscriptionStartResponse),
+    )
+
+
+def list_tiktok_live_transcriptions(status: str = "active") -> Request:
+    return Request("GET", LIVE_TRANSCRIBE_PATH, {"params": {"status": status}},
+                   _model(models.LiveTranscriptionListResponse))
+
+
+def _live_session_path(session_id: str) -> str:
+    if not session_id:
+        raise ValueError("session_id is required")
+    return f"{LIVE_TRANSCRIBE_PATH}/{session_id}"
+
+
+def get_tiktok_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+    params: Dict[str, Any] = {"after_seq": after_seq}
+    if limit is not None:
+        params["limit"] = limit
+    return Request("GET", _live_session_path(session_id), {"params": params},
+                   _model(models.LiveTranscriptionResponse))
+
+
+def stop_tiktok_live_transcription(session_id: str) -> Request:
+    return Request("DELETE", _live_session_path(session_id), {}, _model(models.LiveTranscriptionStopResponse))
+
+
+# Following a session by polling: the largest page the API serves, and how long to
+# wait between two calls once the sentences said so far are read.
+LIVE_SEGMENTS_PAGE = 500
+LIVE_SEGMENTS_POLL_INTERVAL = 2.0
+
+
+def next_live_segments_page(response: Any, after_seq: int) -> Tuple[int, bool, bool]:
+    """Where a polling loop stands after one page: ``(after_seq, has_more, finished)``.
+
+    ``finished`` is True once the session is over and its last sentence was read.
+    """
+    pagination = response.data.pagination
+    if pagination is not None and pagination.next_after_seq is not None:
+        after_seq = pagination.next_after_seq
+    elif response.data.segments and response.data.segments[-1].seq is not None:
+        after_seq = response.data.segments[-1].seq
+    has_more = bool(pagination is not None and pagination.has_more)
+    return after_seq, has_more, response.data.session.is_finished and not has_more
+
+
+# --- The event stream (Server-Sent Events) ---
+
+LIVE_EVENTS_PATH = f"{LIVE_TRANSCRIBE_PATH}/events"
+# The stream sends a comment line every 15 s when it has nothing else to send: a
+# connection that stays silent this long is dead, and is opened again.
+LIVE_EVENTS_READ_TIMEOUT = 60.0
+# Seconds to wait before connecting again: this much the first time (or what the
+# stream asked for with `retry:`), doubled after each failure in a row, up to the maximum.
+LIVE_EVENTS_RECONNECT_DELAY = 1.0
+LIVE_EVENTS_MAX_RECONNECT_DELAY = 30.0
+
+_SSE_LINE_END = re.compile(rb"\r\n|\n|\r")
+_UTF8_BOM = b"\xef\xbb\xbf"
+
+
+class ServerSentEvent(NamedTuple):
+    event: str
+    data: str
+    id: Optional[str]  # the `id:` line of this event, None when it has none
+
+
+class SSEDecoder:
+    """Turns the bytes of a ``text/event-stream`` response into events, however they are cut.
+
+    Feed it the chunks as they arrive: lines end with LF, CRLF or CR, a line
+    starting with ``:`` is a comment, several ``data:`` lines make one value
+    joined with line breaks, and an empty line ends the event.
+    """
+
+    def __init__(self) -> None:
+        self._buffer = b""
+        self._started = False
+        self._data: List[str] = []
+        self._event = ""
+        self._id: Optional[str] = None
+        #: Milliseconds to wait before connecting again, when the stream said so (`retry:`).
+        self.retry: Optional[int] = None
+        #: The last `id:` received: what to resume after. A block made of an id alone, without
+        #: data, is no event and still sets it (the stream opens with one).
+        self.last_event_id: Optional[str] = None
+
+    def feed(self, chunk: bytes) -> List[ServerSentEvent]:
+        """The events these bytes complete, in order."""
+        data = self._buffer + chunk
+        if not self._started:
+            if len(data) < len(_UTF8_BOM) and _UTF8_BOM.startswith(data):
+                self._buffer = data
+                return []
+            self._started = True
+            if data.startswith(_UTF8_BOM):
+                data = data[len(_UTF8_BOM):]
+        # A CR at the very end may be the first half of a CRLF cut in two: it waits for what follows.
+        held = b""
+        if data.endswith(b"\r"):
+            data, held = data[:-1], b"\r"
+        *lines, rest = _SSE_LINE_END.split(data)
+        self._buffer = rest + held
+        events = []
+        for line in lines:
+            event = self._line(line.decode("utf-8", errors="replace"))
+            if event is not None:
+                events.append(event)
+        return events
+
+    def _line(self, line: str) -> Optional[ServerSentEvent]:
+        if not line:
+            return self._dispatch()
+        if line.startswith(":"):
+            return None
+        name, _, value = line.partition(":")
+        if value.startswith(" "):
+            value = value[1:]
+        if name == "data":
+            self._data.append(value)
+        elif name == "event":
+            self._event = value
+        elif name == "id":
+            if "\0" not in value:
+                self._id = value
+        elif name == "retry":
+            if value.isascii() and value.isdigit():
+                self.retry = int(value)
+        return None
+
+    def _dispatch(self) -> Optional[ServerSentEvent]:
+        data, event, event_id = self._data, self._event, self._id
+        self._data, self._event, self._id = [], "", None
+        if event_id is not None:
+            self.last_event_id = event_id
+        if not data:
+            return None
+        return ServerSentEvent(event or "message", "\n".join(data), event_id)
+
+
+def _event_id(raw: Optional[str]) -> Optional[int]:
+    """An `id:` of the stream as the number it is, None when there is none or it is not one."""
+    if raw is None or not (raw.isascii() and raw.isdigit()):
+        return None
+    return int(raw)
+
+
+def live_transcription_event(sse: ServerSentEvent) -> Optional[models.LiveTranscriptionEvent]:
+    """The typed event of one Server-Sent Event; None when its data is not a JSON object."""
+    try:
+        data = json.loads(sse.data)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    session_id = data.get("session_id")
+    return models.LiveTranscriptionEvent(
+        event=sse.event,
+        id=_event_id(sse.id),
+        session_id=session_id if isinstance(session_id, str) else None,
+        data=data,
+        segment=parse_model(models.LiveTranscriptSegment, data) if sse.event == "final" else None,
+        partial=parse_model(models.LiveTranscriptPartial, data) if sse.event == "partial" else None,
+    )
+
+
+class LiveEventStream:
+    """What both clients share to follow the event stream of LIVE transcriptions.
+
+    A client opens the connections and reads their bytes. This object says what
+    to ask for (:meth:`request`), turns the bytes into events (:meth:`feed`),
+    remembers the id of the last event to resume after it, and says when the
+    stream is over (``finished``), whether a failure is worth another connection
+    (:meth:`retries`) and how long to wait before it (:meth:`next_delay`).
+    """
+
+    def __init__(self, session_id: Optional[str] = None, *, after: Optional[int] = None,
+                 reconnect: bool = True) -> None:
+        if after is not None and (isinstance(after, bool) or not isinstance(after, int) or after < 0):
+            raise ValueError("after must be an event id: an integer, 0 or more")
+        self.session_id = session_id or None
+        self.reconnect = reconnect
+        #: The last id received: the next connection resumes after it. It is an event's, or the
+        #: one the stream opens with (the id it starts after), so that a connection cut before
+        #: any event came still resumes where it should.
+        self.last_event_id: Optional[int] = None
+        #: True once the `ended` event of the session asked for was received.
+        self.finished = False
+        self._after = after
+        self._decoder = SSEDecoder()
+        self._opened = False
+        self._retry: Optional[int] = None
+        self._failures = 0
+
+    def request(self) -> Tuple[Dict[str, Any], Dict[str, str]]:
+        """The query parameters and the headers of the next connection."""
+        self._decoder = SSEDecoder()
+        params: Dict[str, Any] = {}
+        if self.session_id:
+            params["session_id"] = self.session_id
+        headers = {"Accept": "text/event-stream", "Cache-Control": "no-cache"}
+        if self.last_event_id is not None:
+            headers["Last-Event-ID"] = str(self.last_event_id)
+        elif self._after is not None:
+            params["after"] = self._after
+        return params, headers
+
+    def opened(self, status_code: int, content_type: Optional[str]) -> None:
+        """A connection was accepted: check that what it carries is an event stream."""
+        if content_type and "text/event-stream" not in content_type.lower():
+            raise VidNavigatorError(
+                f"Unexpected response ({status_code}): expected an event stream, got {content_type}",
+                status_code=status_code,
+            )
+        self._opened = True
+
+    def feed(self, chunk: bytes) -> List[models.LiveTranscriptionEvent]:
+        """The events these bytes complete. Nothing is to be read after one that sets ``finished``."""
+        if chunk:
+            self._failures = 0  # the connection carries data: the next wait starts short again
+        events: List[models.LiveTranscriptionEvent] = []
+        for sse in self._decoder.feed(chunk):
+            event = live_transcription_event(sse)
+            if event is None:
+                continue
+            events.append(event)
+            if self.session_id and event.event == "ended" and event.session_id == self.session_id:
+                self.finished = True
+                break
+        # Everything these bytes completed is handed over before the next read: the last id
+        # they carried is where to resume, whether it came with an event or alone.
+        received = _event_id(self._decoder.last_event_id)
+        if received is not None:
+            self.last_event_id = received
+        if self._decoder.retry is not None:
+            self._retry = self._decoder.retry
+        return events
+
+    def retries(self, error: VidNavigatorError) -> bool:
+        """Whether to connect again after this failure, instead of raising it.
+
+        The first connection raises whatever goes wrong. Once the stream has been
+        open, a connection that breaks and an answer of the 5xx family (a
+        deployment, a gateway) are worth another try; a 4xx answer never is.
+        """
+        if not self.reconnect or not self._opened:
+            return False
+        return error.status_code is None or error.status_code >= 500
+
+    def next_delay(self) -> float:
+        """Seconds to wait before the next connection."""
+        first = LIVE_EVENTS_RECONNECT_DELAY if self._retry is None else self._retry / 1000.0
+        delay = min(first * (2 ** min(self._failures, 16)), LIVE_EVENTS_MAX_RECONNECT_DELAY)
+        self._failures += 1
+        return delay
 
 
 # ---------------------------------------------------------------------------

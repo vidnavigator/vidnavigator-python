@@ -25,6 +25,7 @@ vidnavigator-python/
     test_async_client.py       # AsyncVidNavigatorClient + AsyncJob (httpx MockTransport), sync/async parity
     test_tiktok_webhooks.py    # TikTok jobs, webhook_url pass-through, new filters
     test_watch.py              # Watch: submit, job, blocking call, sync and async clients
+    test_live_transcription.py # TikTok LIVE transcription: sessions, the event stream (parsing, reconnection), polling
     test_webhooks.py           # Webhook signature verification tests
     test_error_mapping.py      # HTTP status -> exception mapping tests
     test_extract_endpoints.py  # Extraction endpoint unit tests
@@ -97,6 +98,7 @@ Some integration tests need extra inputs and are skipped unless these are set:
 | `VIDNAVIGATOR_TRANSCRIBE_URL` | Async transcription success path (a short non-YouTube video, e.g. a TikTok URL) |
 | `VIDNAVIGATOR_WATCH_URL` | Watch success path (a short video on any supported platform) |
 | `VIDNAVIGATOR_TWEET_ID` | Tweet claim analysis test (e.g. `1585841080431321088`) |
+| `VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1` | TikTok LIVE transcription lifecycle: a real LIVE is transcribed for a few seconds, then stopped (Enterprise key). The room is found by LIVE search, or is `VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID` when set |
 | `VIDNAVIGATOR_BASE_URL` | Run against a local or staging API (local backend: `http://localhost:5001/v1`) |
 | `VIDNAVIGATOR_PLATFORM_TESTS=1` | `tests/test_platforms.py`: captions and speech-to-text on every supported platform (billed) |
 | `VIDNAVIGATOR_WEBHOOK_SITE_TOKEN` + `VIDNAVIGATOR_WEBHOOK_SECRET` | `tests/test_webhook_delivery.py`: real signed deliveries, read back from a webhook.site inbox that is the account's default webhook |
@@ -201,7 +203,7 @@ password = pypi-YOUR_TOKEN_HERE
 
 1. Update `openapi.json` with the latest spec.
 2. Update `vidnavigator/models.py` with new/changed schemas.
-3. Add or change the request builder in `vidnavigator/_core.py`, then expose it in **both** `vidnavigator/client.py` and `vidnavigator/async_client.py` (`tests/test_async_client.py` fails if their methods or signatures drift apart).
+3. Add or change the request builder in `vidnavigator/_core.py`, then expose it in **both** `vidnavigator/client.py` and `vidnavigator/async_client.py` (`tests/test_async_client.py` fails if their methods or signatures drift apart; a generator on the sync client is an async generator on the other). What the two clients share of the LIVE transcription event stream (the parsing of Server-Sent Events, the id to resume after, the waits between connections) is in `_core.py` too: `SSEDecoder` and `LiveEventStream`.
 4. Update `vidnavigator/exceptions.py` if new error codes were introduced.
 5. Add unit tests in `tests/` for the new functionality.
 6. Run `python test.py --all` to verify everything works.

@@ -137,6 +137,30 @@ def test_too_many_active_jobs_maps_to_subclass(client):
     assert isinstance(exc_info.value, RateLimitExceededError)
 
 
+def test_live_transcription_codes_map_to_their_classes():
+    from vidnavigator.exceptions import LiveEndedError, TooManyActiveSessionsError, error_from_response
+
+    def raised(status, code, **extra):
+        return error_from_response(status, {"status": "error", "error": code, "error_code": code,
+                                            "message": "No.", **extra})
+
+    assert type(raised(409, "live_ended")) is LiveEndedError
+    # The organization's own limit of rooms at once: a 429 that waiting does not cure, so not a rate limit.
+    too_many = raised(429, "too_many_active_sessions")
+    assert type(too_many) is TooManyActiveSessionsError and not isinstance(too_many, RateLimitExceededError)
+    assert type(raised(429, "rate_limit_exceeded")) is RateLimitExceededError
+    assert type(raised(404, "session_not_found")) is NotFoundError
+    assert type(raised(404, "live_not_found")) is NotFoundError
+    assert type(raised(403, "access_denied")) is AccessDeniedError
+    assert type(raised(502, "live_room_unavailable")) is ServerError
+    overload = raised(503, "system_overload", retry_after_seconds=60, charge_user=False)
+    assert type(overload) is SystemOverloadError and overload.retry_after_seconds == 60
+    assert raised(503, "service_unavailable").retry_after_seconds is None
+    # A 409 the SDK has no class for stays what it was: the base error, with its code.
+    other = raised(409, "something_else")
+    assert type(other) is VidNavigatorError and other.error_code == "something_else"
+
+
 def test_non_json_error_body_uses_text(client):
     resp = _mock_response(500)
     resp.json.side_effect = ValueError("no json")

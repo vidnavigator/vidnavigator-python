@@ -1,6 +1,6 @@
 """VidNavigator Developer API Python client."""
 
-__version__ = "3.4.0"
+__version__ = "3.5.0"
 
 from .client import VidNavigatorClient
 from .async_client import AsyncVidNavigatorClient
@@ -15,6 +15,8 @@ from .exceptions import (
     RateLimitExceededError,
     RateLimitExceeded,
     TooManyActiveJobsError,
+    TooManyActiveSessionsError,
+    LiveEndedError,
     BadRequestError,
     GeoRestrictedError,
     StorageQuotaExceededError,
@@ -41,6 +43,8 @@ __all__ = [
     "RateLimitExceededError",
     "RateLimitExceeded",
     "TooManyActiveJobsError",
+    "TooManyActiveSessionsError",
+    "LiveEndedError",
     "BadRequestError",
     "GeoRestrictedError",
     "StorageQuotaExceededError",

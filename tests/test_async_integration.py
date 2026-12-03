@@ -37,6 +37,9 @@ SCHEMA = {"type": "object", "properties": {"mood": {"type": "string", "descripti
 TRANSCRIBE_URL = os.getenv("VIDNAVIGATOR_TRANSCRIBE_URL")
 WATCH_URL = os.getenv("VIDNAVIGATOR_WATCH_URL")
 TWEET_ID = os.getenv("VIDNAVIGATOR_TWEET_ID")
+# Opt-in (Enterprise key, a real LIVE is transcribed); see tests/test_integration.py.
+LIVE_TRANSCRIBE_TESTS = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS")
+LIVE_TRANSCRIBE_ROOM_ID = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID")
 JOB_TIMEOUT = int(os.getenv("VIDNAVIGATOR_ASYNC_TIMEOUT_SECONDS", "300"))
 TEST_VIDEO_FILE = Path(__file__).resolve().parent / "fixtures" / "video-test.mp4"
 
@@ -184,6 +187,52 @@ def test_tiktok_search_and_pagination():
     assert first.data.results is not None
     if page2 is not None:
         assert page2.data.results is not None
+
+
+@pytest.mark.skipif(
+    not LIVE_TRANSCRIBE_TESTS,
+    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (Enterprise key) to run the LIVE transcription tests",
+)
+def test_tiktok_live_transcription_lifecycle():
+    async def go(client):
+        room_id = LIVE_TRANSCRIBE_ROOM_ID
+        if not room_id:
+            rooms = (await client.search_tiktok_live(query="gaming", max_results=5, include_stream_urls=False,
+                                                     webhook_url="", timeout=JOB_TIMEOUT)).data.results or []
+            assert rooms, "no LIVE room for 'gaming' in the US"
+            room_id = max(rooms, key=lambda r: (r.stats.viewers or 0)).id
+
+        session = (await client.start_tiktok_live_transcription(room_id=room_id, max_duration_minutes=5)).data.session
+        try:
+            assert session.id and session.is_active and session.room.id == room_id
+            again = await client.start_tiktok_live_transcription(room_id=room_id)
+            listed = await client.list_tiktok_live_transcriptions()
+            assert again.data.session.id == session.id
+            assert session.id in [s.id for s in listed.data.sessions]
+
+            events = client.stream_tiktok_live_transcription_events(session.id, after=0)
+            try:
+                first = await events.__anext__()
+            finally:
+                await events.aclose()
+            assert first.event in ("started", "ended") and first.session_id == session.id
+        finally:
+            await client.stop_tiktok_live_transcription(session.id)
+
+        for _ in range(60):
+            state = (await client.get_tiktok_live_transcription(session.id, limit=1)).data.session
+            if state.is_finished:
+                break
+            await asyncio.sleep(1)
+        replay = [e async for e in client.stream_tiktok_live_transcription_events(session.id, after=0)]
+        polled = [s.seq async for s in client.iter_tiktok_live_transcription_segments(session.id)]
+        return state, replay, polled
+
+    state, replay, polled = run(go)
+    assert state.is_finished, "the session did not end within a minute of the stop"
+    assert replay[-1].event == "ended" and replay[-1].data["status"] == state.status
+    finals = [e.segment.seq for e in replay if e.event == "final"]
+    assert finals == list(range(1, len(finals) + 1)) == polled
 
 
 @pytest.mark.skipif(not TRANSCRIBE_URL, reason="VIDNAVIGATOR_TRANSCRIBE_URL not set")

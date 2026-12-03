@@ -812,6 +812,128 @@ class TikTokLiveSearchTask(_TaskStatusMixin, BaseModel):
     webhook: Optional[AsyncJobWebhookStatus] = None
 
 
+# ---------------------------------------------------------------------------
+# TikTok LIVE transcription in real time
+# ---------------------------------------------------------------------------
+
+
+class LiveTranscriptionError(BaseModel):
+    """Why a LIVE transcription session failed.
+
+    ``code`` is ``"transcription_unavailable"`` (the transcription could not go
+    on), ``"stream_unavailable"`` (the sound of the LIVE could not be read) or
+    ``"internal_error"``.
+    """
+
+    code: Optional[str] = None
+    message: Optional[str] = None
+
+
+class LiveTranscriptionRoom(BaseModel):
+    """The room a session transcribes."""
+
+    id: Optional[str] = None
+    title: Optional[str] = None
+    url: Optional[str] = None
+    # Only ``unique_id`` and ``nickname`` are filled here.
+    author: Optional[TikTokLiveAuthor] = None
+
+
+class LiveTranscriptionSession(BaseModel):
+    """A real-time transcription session on one TikTok LIVE room.
+
+    ``status`` goes from ``"starting"`` to ``"listening"`` (a second or two
+    later), then to ``"ended"`` (``end_reason`` says why: ``"live_ended"``,
+    ``"stopped"``, ``"max_duration_reached"`` or ``"insufficient_credits"``)
+    or ``"failed"`` (``error`` says why).
+    """
+
+    id: Optional[str] = None
+    status: Optional[str] = None
+    end_reason: Optional[str] = Field(None, alias="end_reason")
+    error: Optional[LiveTranscriptionError] = None
+    room: Optional[LiveTranscriptionRoom] = None
+    # The ``language`` given when the session was started, if any.
+    language: Optional[str] = None
+    include_partials: Optional[bool] = Field(None, alias="include_partials")
+    include_speakers: Optional[bool] = Field(None, alias="include_speakers")
+    max_duration_minutes: Optional[int] = Field(None, alias="max_duration_minutes")
+    created_at: Optional[datetime] = Field(None, alias="created_at")
+    # When the session started listening.
+    started_at: Optional[datetime] = Field(None, alias="started_at")
+    ended_at: Optional[datetime] = Field(None, alias="ended_at")
+    # Seconds of the LIVE transcribed so far.
+    duration_seconds: Optional[float] = Field(None, alias="duration_seconds")
+    # Final sentences so far: the ``seq`` of the last one.
+    segments_count: Optional[int] = Field(None, alias="segments_count")
+    # True once a stop was asked and until the session has ended.
+    stop_requested: Optional[bool] = Field(None, alias="stop_requested")
+
+    @property
+    def is_active(self) -> bool:
+        """True while the session is ``starting`` or ``listening``."""
+        return self.status in ("starting", "listening")
+
+    @property
+    def is_finished(self) -> bool:
+        """True once the session is over (``ended`` or ``failed``)."""
+        return self.status in ("ended", "failed")
+
+
+class LiveTranscriptSegment(BaseModel):
+    """A final sentence of a LIVE transcription: it will not change."""
+
+    # Number of the sentence in its session, from 1, without gaps.
+    seq: Optional[int] = None
+    # Seconds from the start of the session.
+    start: Optional[float] = None
+    end: Optional[float] = None
+    text: str = ""
+    # The language detected for this sentence, as a two-letter code.
+    language: Optional[str] = None
+    # Only with ``include_speakers``: a label (``A``, ``B``...) that tells the voices of the
+    # session apart. It does not identify a person.
+    speaker: Optional[str] = None
+    # When the sentence started, to within a few seconds (UTC).
+    timestamp: Optional[datetime] = None
+
+
+class LiveTranscriptPartial(BaseModel):
+    """The sentence being said: it can still change, and is replaced by the final sentence."""
+
+    text: str = ""
+    # Seconds from the start of the session.
+    start: Optional[float] = None
+
+
+class LiveTranscriptionEvent(BaseModel):
+    """One event of the LIVE transcription event stream.
+
+    ``event`` is ``"started"``, ``"final"``, ``"partial"`` or ``"ended"``.
+    ``id`` is the number of the event, the one to resume after; a ``partial``
+    has none. ``data`` is the event's JSON object as the API sent it; a
+    ``final`` also has its sentence as ``segment`` and a ``partial`` the
+    sentence being said as ``partial``. An ``ended`` event's ``data`` holds
+    ``status``, ``end_reason``, ``error``, ``duration_seconds``,
+    ``segments_count`` and ``ended_at``.
+    """
+
+    event: str
+    id: Optional[int] = None
+    session_id: Optional[str] = Field(None, alias="session_id")
+    data: Dict[str, Any] = Field(default_factory=dict)
+    segment: Optional[LiveTranscriptSegment] = None
+    partial: Optional[LiveTranscriptPartial] = None
+
+
+class LiveTranscriptionPagination(BaseModel):
+    after_seq: Optional[int] = Field(None, alias="after_seq")
+    # The ``seq`` of the last sentence returned: the ``after_seq`` of the next call.
+    next_after_seq: Optional[int] = Field(None, alias="next_after_seq")
+    # True when sentences after ``next_after_seq`` already exist.
+    has_more: Optional[bool] = Field(None, alias="has_more")
+
+
 class TweetStatementData(BaseModel):
     final_statement: Optional[str] = Field(None, alias="final_statement")
     statement_query: Optional[str] = Field(None, alias="statement_query")
@@ -1115,6 +1237,56 @@ class TikTokLiveRoomResponse(BaseModel):
     usage: Optional[UsageBlock] = None
 
 
+class LiveTranscriptionStartData(BaseModel):
+    session: LiveTranscriptionSession
+    # The event stream of this session: ``/v1/tiktok/live/transcribe/events?session_id=<id>``.
+    events_url: Optional[str] = Field(None, alias="events_url")
+    # The session and its final sentences: ``/v1/tiktok/live/transcribe/<id>``.
+    check_status_url: Optional[str] = Field(None, alias="check_status_url")
+
+
+class LiveTranscriptionStartResponse(BaseModel):
+    """A session just started, or the running one when the organization already transcribes the room."""
+
+    status: str
+    data: LiveTranscriptionStartData
+
+
+class LiveTranscriptionListData(BaseModel):
+    sessions: List[LiveTranscriptionSession] = Field(default_factory=list)
+
+
+class LiveTranscriptionListResponse(BaseModel):
+    status: str
+    data: LiveTranscriptionListData
+
+
+class LiveTranscriptionData(BaseModel):
+    """A session and a page of its final sentences, in order."""
+
+    session: LiveTranscriptionSession
+    segments: List[LiveTranscriptSegment] = Field(default_factory=list)
+    # For a session started with ``include_partials``; None between two sentences.
+    partial: Optional[LiveTranscriptPartial] = None
+    pagination: Optional[LiveTranscriptionPagination] = None
+
+
+class LiveTranscriptionResponse(BaseModel):
+    status: str
+    data: LiveTranscriptionData
+
+
+class LiveTranscriptionStopData(BaseModel):
+    session: LiveTranscriptionSession
+
+
+class LiveTranscriptionStopResponse(BaseModel):
+    """The session, stopped or being stopped (``stop_requested`` is then True)."""
+
+    status: str
+    data: LiveTranscriptionStopData
+
+
 class TweetStatementResponse(BaseModel):
     status: str
     data: TweetStatementData
@@ -1240,6 +1412,40 @@ class WebhookEvent(BaseModel):
     data: Optional[WebhookEventData] = None
 
 
+class LiveTranscriptionWebhookData(BaseModel):
+    """``data`` of a LIVE transcription webhook event.
+
+    ``tiktok_live_transcribe.segments`` carries ``session_id`` and ``segments``;
+    ``tiktok_live_transcribe.ended`` carries ``session_id`` and the closing
+    state of the session.
+    """
+
+    session_id: Optional[str] = Field(None, alias="session_id")
+    # ``segments`` events: the final sentences since the previous delivery, in order.
+    segments: Optional[List[LiveTranscriptSegment]] = None
+    # ``ended`` events: ``"ended"`` or ``"failed"``.
+    status: Optional[str] = None
+    end_reason: Optional[str] = Field(None, alias="end_reason")
+    error: Optional[LiveTranscriptionError] = None
+    duration_seconds: Optional[float] = Field(None, alias="duration_seconds")
+    segments_count: Optional[int] = Field(None, alias="segments_count")
+    ended_at: Optional[datetime] = Field(None, alias="ended_at")
+
+
+class LiveTranscriptionWebhookEvent(WebhookEvent):
+    """JSON body POSTed to the ``webhook_url`` of a LIVE transcription session.
+
+    ``type`` is ``"tiktok_live_transcribe.segments"`` (the final sentences
+    since the previous delivery) or ``"tiktok_live_transcribe.ended"`` (sent
+    once, when the session is over). Signed like every webhook; the
+    ``X-VidNavigator-Task-Id`` header holds the session id.
+    :func:`~vidnavigator.construct_webhook_event` returns this class for these
+    two types.
+    """
+
+    data: Optional[LiveTranscriptionWebhookData] = None  # type: ignore[assignment]
+
+
 class FileNamespacesData(BaseModel):
     namespace_ids: Optional[List[str]] = Field(None, alias="namespace_ids")
     namespaces: Optional[List[NamespaceRef]] = None
@@ -1325,6 +1531,8 @@ class UsageDetails(BaseModel):
     frame_analysis: Optional[ActivityCount] = None
     # Hours of video whose scenes were analysed (unit "hours").
     scene_analysis_hour: Optional[ActivityCount] = None
+    # Hours of TikTok LIVE transcribed in real time (unit "hours").
+    live_transcription_hour: Optional[ActivityCount] = None
     # Deprecated: legacy counters the API no longer sends; kept so older code still runs.
     video_transcripts: Optional[ActivityCount] = None
     youtube_transcripts: Optional[ActivityCount] = None

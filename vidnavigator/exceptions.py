@@ -62,6 +62,20 @@ class TooManyActiveJobsError(RateLimitExceededError):
     """
 
 
+class TooManyActiveSessionsError(VidNavigatorError):
+    """Raised when a LIVE transcription cannot start (HTTP 429, ``too_many_active_sessions``):
+    the organization already transcribes as many rooms at once as its own limit allows.
+
+    Not a :class:`RateLimitExceededError`: waiting and calling again does not help. Stop a
+    session (``stop_tiktok_live_transcription``) or wait for one to end, then start again.
+    """
+
+
+class LiveEndedError(VidNavigatorError):
+    """Raised when a LIVE transcription is asked on a LIVE that is not on air (HTTP 409, ``live_ended``):
+    it has ended, or the streamer is offline. Nothing was started."""
+
+
 class PaymentRequiredError(VidNavigatorError):
     """Raised on HTTP 402. Catch it for any 402, or one of its subclasses to know which:
     :class:`InsufficientCreditsError` (not enough credits) or
@@ -161,6 +175,8 @@ _ERROR_CODE_EXCEPTIONS = {
     "insufficient_credits_video_search": InsufficientCreditsError,
     "limit_exceeded": InsufficientCreditsError,  # the API's code for it before November 2026
     "too_many_active_jobs": TooManyActiveJobsError,
+    "too_many_active_sessions": TooManyActiveSessionsError,
+    "live_ended": LiveEndedError,
     "scenes_not_available": ScenesNotAvailableError,
     "storage_quota_exceeded": StorageQuotaExceededError,
 }
