@@ -844,7 +844,8 @@ class LiveTranscriptionSession(BaseModel):
 
     ``status`` goes from ``"starting"`` to ``"listening"`` (a second or two
     later), then to ``"ended"`` (``end_reason`` says why: ``"live_ended"``,
-    ``"stopped"``, ``"max_duration_reached"`` or ``"insufficient_credits"``)
+    ``"stopped"``, ``"max_duration_reached"``, ``"insufficient_credits"`` or
+    ``"no_reader"``: nobody followed the session for a while)
     or ``"failed"`` (``error`` says why).
     """
 

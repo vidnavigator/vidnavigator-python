@@ -1,6 +1,6 @@
 """VidNavigator Developer API Python client."""
 
-__version__ = "3.5.0"
+__version__ = "3.5.1"
 
 from .client import VidNavigatorClient
 from .async_client import AsyncVidNavigatorClient

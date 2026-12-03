@@ -1576,6 +1576,10 @@ One client can be reused for any number of calls. If you use threads, create one
 
 ---
 
+## What's new in 3.5.1
+
+- TikTok LIVE transcription: `end_reason` can be `"no_reader"`. Closing the event stream (Ctrl+C, `break`, `events.close()`) does not stop a session; a session nobody follows any more (no stream open on it, no read, no webhook) stops by itself after a short time, see the [guide](https://docs.vidnavigator.com/guides/tiktok-live-transcription). `stop_tiktok_live_transcription()` stops one at once.
+
 ## What's new in 3.5.0
 
 - **[TikTok LIVE transcription](#tiktok-live-transcription) in real time**: `start_tiktok_live_transcription` starts a session on a room that is on air, `stream_tiktok_live_transcription_events` yields each sentence as it is said (it reconnects and resumes by itself), `get_tiktok_live_transcription` and `iter_tiktok_live_transcription_segments` read it by polling, `list_tiktok_live_transcriptions` and `stop_tiktok_live_transcription` manage the sessions. On both clients.
