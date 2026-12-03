@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import time
 import warnings
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, Iterator, List, Optional, Union
 import requests
 
 from .exceptions import PaymentRequiredError, VidNavigatorError
@@ -19,6 +20,17 @@ from ._core import (  # noqa: F401  (re-exported for backwards compatibility)
     guess_schema_content_type as _guess_schema_content_type,
     parse_model as _parse_model,
 )
+
+
+def _stream_chunks(response: requests.Response) -> Iterator[bytes]:
+    """The bytes of a streamed response, as they arrive.
+
+    A chunked answer (what a stream is over HTTP/1.1) is read chunk by chunk.
+    One that is not is read byte by byte: a larger read would only return once
+    that many bytes had come, and hold the events back until then.
+    """
+    chunked = getattr(getattr(response, "raw", None), "chunked", False)
+    return response.iter_content(chunk_size=None if chunked else 1)
 
 
 class VidNavigatorClient:
@@ -777,6 +789,229 @@ class VidNavigatorClient:
             include_stream_urls=include_stream_urls,
             include_usage=include_usage,
         ))
+
+    # TikTok LIVE transcription ----------------------------------------------------
+    def start_tiktok_live_transcription(
+        self,
+        room_id: Optional[str] = None,
+        username: Optional[str] = None,
+        url: Optional[str] = None,
+        *,
+        language: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
+        include_partials: Optional[bool] = None,
+        include_speakers: Optional[bool] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveTranscriptionStartResponse:
+        """Start transcribing a TikTok LIVE room in real time. Pass exactly one of the first three.
+
+        The call answers at once with the session (``.data.session``, its ``id``
+        and ``status`` ``"starting"``). The room is then transcribed until the
+        LIVE ends, you stop the session, or *max_duration_minutes* is reached.
+        Read the transcript with :meth:`stream_tiktok_live_transcription_events`
+        (each sentence as it is said), :meth:`get_tiktok_live_transcription`
+        (polling) or a *webhook_url*.
+
+        Parameters
+        ----------
+        room_id:
+            A LIVE room ID, e.g. the ``id`` of a :meth:`search_tiktok_live` room.
+        username:
+            The streamer, with or without ``@``: their current LIVE.
+        url:
+            ``https://www.tiktok.com/@username/live``, the profile URL, or a
+            room's ``share_url``.
+        language:
+            The language spoken, as a two-letter code (``"en"``, ``"fr"``...),
+            when you know it. Leave it out for a LIVE in several languages or
+            in an unknown one: the language is then detected sentence by
+            sentence.
+        max_duration_minutes:
+            The session stops by itself once this many minutes were transcribed
+            (the API's default applies when omitted).
+        include_partials:
+            Also deliver the sentence being said, as ``partial`` events on the
+            event stream and as ``.data.partial`` on the session.
+        include_speakers:
+            Add a ``speaker`` label (``A``, ``B``...) to each final sentence.
+            It tells voices apart, it does not identify people.
+        webhook_url:
+            Where the API posts the final sentences as they come, and the end
+            of the session. Your account-level default webhook is not used for
+            LIVE transcription.
+
+        Starting a session on a room your organization already transcribes
+        returns the running session instead of a second one. The room must be
+        on air: a LIVE that is not raises
+        :class:`~vidnavigator.LiveEndedError`, a room or account that does not
+        exist :class:`~vidnavigator.NotFoundError`. Available on Enterprise
+        plans (:class:`~vidnavigator.AccessDeniedError` otherwise).
+        :class:`~vidnavigator.SystemOverloadError` means the service cannot
+        take one more room right now: nothing was started, retry after
+        ``retry_after_seconds``. The call waits up to two minutes, whatever the
+        client's ``timeout``.
+        """
+        return self._call(_core.start_tiktok_live_transcription(
+            room_id=room_id,
+            username=username,
+            url=url,
+            language=language,
+            max_duration_minutes=max_duration_minutes,
+            include_partials=include_partials,
+            include_speakers=include_speakers,
+            webhook_url=webhook_url,
+        ))
+
+    def list_tiktok_live_transcriptions(self, status: str = "active") -> models.LiveTranscriptionListResponse:
+        """List your organization's LIVE transcription sessions, newest first.
+
+        *status* is ``"active"`` (the sessions in progress) or ``"all"`` (the
+        ended and failed ones too, for as long as they are kept).
+        """
+        return self._call(_core.list_tiktok_live_transcriptions(status))
+
+    def get_tiktok_live_transcription(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveTranscriptionResponse:
+        """Get a LIVE transcription session and a page of its final sentences, in order.
+
+        ``.data.segments`` holds the sentences whose ``seq`` is greater than
+        *after_seq*, at most *limit* of them. Pass
+        ``.data.pagination.next_after_seq`` as *after_seq* of the next call to
+        receive only what was said since; ``.data.pagination.has_more`` is True
+        when more sentences already exist. This is how to follow a session by
+        polling, and how to catch up after an interruption of the event stream
+        (:meth:`iter_tiktok_live_transcription_segments` does the loop). An
+        unknown session raises :class:`~vidnavigator.NotFoundError`.
+        """
+        return self._call(_core.get_tiktok_live_transcription(session_id, after_seq=after_seq, limit=limit))
+
+    def stop_tiktok_live_transcription(self, session_id: str) -> models.LiveTranscriptionStopResponse:
+        """Stop a LIVE transcription session.
+
+        The session ends within a few seconds (``status == "ended"``,
+        ``end_reason == "stopped"``); until then ``.data.session.stop_requested``
+        is True. What was transcribed stays readable. Stopping a session that
+        is already over changes nothing and returns its final state.
+        """
+        return self._call(_core.stop_tiktok_live_transcription(session_id))
+
+    def stream_tiktok_live_transcription_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> Iterator[models.LiveTranscriptionEvent]:
+        """Follow LIVE transcriptions as they happen: a generator over the API's event stream.
+
+        One connection carries the events of every session of your
+        organization. Pass *session_id* to keep the events of one session: the
+        generator then ends by itself after that session's ``ended`` event.
+        Each item is a :class:`~vidnavigator.models.LiveTranscriptionEvent`
+        (``event``, ``id``, ``session_id``, ``data``):
+
+        - ``"started"``: the session starts listening.
+        - ``"final"``: a sentence is complete and will not change. It is in
+          ``event.segment``.
+        - ``"partial"``: the sentence being said changed (sessions started
+          with ``include_partials``). It is in ``event.partial``, and the
+          event has no ``id``.
+        - ``"ended"``: the session is over. ``event.data`` holds ``status``,
+          ``end_reason``, ``error``, ``duration_seconds``, ``segments_count``
+          and ``ended_at``.
+
+        Parameters
+        ----------
+        session_id:
+            Keep the events of this session only.
+        after:
+            Resume after this event id. ``0`` replays every event still kept,
+            so with *session_id* the session is read from its first event.
+            Without it the stream starts with the events to come; for a
+            *session_id* that is already over, it starts with that session's
+            ``ended`` event, so the generator ends at once.
+        reconnect:
+            When the connection is cut, or closed by the API (it is from time
+            to time), connect again and resume after the last event received,
+            so that no final sentence is lost. The wait before each new try
+            grows up to 30 seconds. With ``False``, the generator ends when
+            the API closes the connection and raises when it breaks.
+
+        The first connection raises the usual exceptions
+        (:class:`~vidnavigator.AuthenticationError`,
+        :class:`~vidnavigator.AccessDeniedError`,
+        :class:`~vidnavigator.NotFoundError` for an unknown session,
+        :class:`~vidnavigator.RateLimitExceededError`...). On a reconnection
+        such an answer is raised too; only a broken connection or a 5xx answer
+        is tried again. Closing the generator (``events.close()``, or
+        ``contextlib.closing``) closes the connection.
+        """
+        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
+        connect_timeout = self.timeout[0] if isinstance(self.timeout, tuple) else self.timeout
+        while True:
+            params, headers = stream.request()
+            response = None
+            try:
+                response = self.session.request(
+                    "GET",
+                    f"{self.base_url}{_core.LIVE_EVENTS_PATH}",
+                    params=params,
+                    headers=headers,
+                    timeout=(connect_timeout, _core.LIVE_EVENTS_READ_TIMEOUT),
+                    stream=True,
+                )
+                if not response.ok:
+                    _core.decode_response(response, ok=False, reason_attr="reason")
+                stream.opened(response.status_code, response.headers.get("Content-Type"))
+                for chunk in _stream_chunks(response):
+                    for event in stream.feed(chunk):
+                        yield event
+                    if stream.finished:
+                        return
+            except requests.RequestException as exc:
+                error = VidNavigatorError(f"Request failed: {exc}")
+                if not stream.retries(error):
+                    raise error from exc
+            except VidNavigatorError as exc:
+                if not stream.retries(exc):
+                    raise
+            finally:
+                if response is not None:
+                    response.close()
+            if not reconnect:
+                return
+            time.sleep(stream.next_delay())
+
+    def iter_tiktok_live_transcription_segments(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SEGMENTS_POLL_INTERVAL,
+    ) -> Iterator[models.LiveTranscriptSegment]:
+        """Iterate over the final sentences of a session by polling, until the session is over.
+
+        A generator of :class:`~vidnavigator.models.LiveTranscriptSegment`, in
+        order, starting after *after_seq*: the sentences already said, then
+        the new ones as they come, read with
+        :meth:`get_tiktok_live_transcription` every *poll_interval* seconds.
+        It ends once the session has ended or failed and its last sentence was
+        returned. Simpler than the event stream, a little less immediate.
+        """
+        while True:
+            page = self.get_tiktok_live_transcription(session_id, after_seq=after_seq,
+                                                      limit=_core.LIVE_SEGMENTS_PAGE)
+            for segment in page.data.segments:
+                yield segment
+            after_seq, has_more, finished = _core.next_live_segments_page(page, after_seq)
+            if finished:
+                return
+            if not has_more:
+                time.sleep(poll_interval)
 
     # Search -----------------------------------------------------------------------
     def search_youtube(

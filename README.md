@@ -13,7 +13,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room)
+- **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
 
@@ -30,6 +30,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
+| TikTok LIVE transcription in real time (Enterprise plans) | Yes | -- |
 | Tweet claim analysis | Yes | -- |
 | Background jobs for long media, with optional signed webhooks | Yes | -- |
 
@@ -135,6 +136,7 @@ for scene in resp.data.scenes:
 | Search TikTok by keyword | `search_tiktok` | when the job finishes |
 | Find TikTok LIVE rooms broadcasting now, with their stream URLs | `search_tiktok_live` | when the job finishes |
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
+| Transcribe a TikTok LIVE while it is on air (Enterprise plans) | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
 | Find YouTube videos about a topic | `search_youtube` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -992,6 +994,7 @@ def vidnavigator_webhook():
 | `tiktok_profile.completed` / `tiktok_profile.failed` | A profile scrape finishes |
 | `tiktok_search.completed` / `tiktok_search.failed` | A keyword search finishes |
 | `tiktok_live_search.completed` / `tiktok_live_search.failed` | A LIVE search finishes |
+| `tiktok_live_transcribe.segments` / `tiktok_live_transcribe.ended` | A [LIVE transcription](#tiktok-live-transcription) started with a `webhook_url` has new final sentences, or is over. The event is a `LiveTranscriptionWebhookEvent`: `event.data.session_id`, `event.data.segments` |
 
 `construct_webhook_event` rejects deliveries whose timestamp is more than 5 minutes from the current time. Change the window with `tolerance_seconds=` (or pass `None` to skip the check). To verify without parsing, use `verify_webhook_signature(body, header, secret)`, which raises the same `WebhookSignatureError`.
 
@@ -1177,6 +1180,65 @@ With `include_comments=True`, `resp.data` also has `comments` (newest first; Tik
 A room's likes, comment count and share count are not available here: [LIVE search](#tiktok-live-search) returns them. A room or account that does not exist raises `NotFoundError` (`error_code == "live_not_found"`). The call usually takes a few seconds; it may wait up to two minutes, whatever the client's `timeout`.
 
 Billing: 1 `residential_request` per room, 2 with `include_comments` (1 when the room has ended). Not billed when the room is not found.
+
+---
+
+## TikTok LIVE Transcription
+
+`start_tiktok_live_transcription` transcribes what is said in a TikTok LIVE room, as it is said. It starts a **session** on a room that is on air (by room id, by streamer, or by LIVE URL) and returns at once; the room is then transcribed until the LIVE ends, you stop the session, or `max_duration_minutes` is reached. Available on Enterprise plans.
+
+```python
+started = client.start_tiktok_live_transcription(username="tiktok", include_speakers=True)
+session = started.data.session
+
+# Each sentence as it is said, over one connection. after=0 reads the session from its first event.
+for event in client.stream_tiktok_live_transcription_events(session.id, after=0):
+    if event.event == "final":
+        sentence = event.segment
+        print(f"[{sentence.start:.1f}s] {sentence.speaker}: {sentence.text}")
+        if sentence.seq == 20:
+            client.stop_tiktok_live_transcription(session.id)  # the stream ends a few seconds later
+    elif event.event == "ended":
+        print("over:", event.data["end_reason"])
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `room_id` | `str` | A LIVE room id, e.g. the `id` of a [LIVE search](#tiktok-live-search) room |
+| `username` | `str` | The streamer, with or without `@`: their current LIVE |
+| `url` | `str` | `https://www.tiktok.com/@username/live`, the profile URL, or a room's `share_url` |
+| `language` | `str` | The language spoken, as a two-letter code (`"en"`, `"fr"`...), when you know it. Without it the language is detected sentence by sentence, so a LIVE can mix languages. |
+| `max_duration_minutes` | `int` | The session stops by itself once this many minutes were transcribed |
+| `include_partials` | `bool` | Also deliver the sentence being said, before it is final |
+| `include_speakers` | `bool` | Add a `speaker` label (`A`, `B`...) to each sentence. It tells voices apart, it does not identify people. |
+| `webhook_url` | `str` | Optional: the final sentences and the end of the session are posted there. See [Webhooks](#webhooks); your account-level default webhook is not used here. |
+
+Pass exactly one of `room_id`, `username` or `url`. Starting a session on a room your organization already transcribes returns the running session, not a second one.
+
+**The event stream.** `stream_tiktok_live_transcription_events(session_id)` is a generator of `LiveTranscriptionEvent` (`event`, `id`, `session_id`, `data`):
+
+- `"started"`: the session starts listening.
+- `"final"`: a sentence is complete and will not change. `event.segment` is a `LiveTranscriptSegment`: `seq` (from 1, without gaps), `start` and `end` in seconds from the start of the session, `text`, `language`, `speaker` and `timestamp`.
+- `"partial"`: the sentence being said changed (sessions started with `include_partials`). `event.partial` has its `text` and `start`.
+- `"ended"`: the session is over. `event.data` has `status`, `end_reason`, `error`, `duration_seconds` and `segments_count`.
+
+With a `session_id` the generator ends by itself after that session's `ended` event. Without one, it carries the events of every session of your organization over a single connection, until you close it. When the connection is cut, the SDK connects again and resumes after the last event it received, so no final sentence is lost; pass `reconnect=False` to handle that yourself. `after=<event id>` resumes after an event you kept (`0`: every event still kept, so what was said before you connected comes too); without it the stream starts with the events to come, and for a session that is already over with its `ended` event, so the loop ends at once. Close the generator (`events.close()`, or `contextlib.closing`) to close the connection.
+
+**Polling instead.** `get_tiktok_live_transcription(session_id, after_seq)` returns the session and the final sentences after `after_seq`; `iter_tiktok_live_transcription_segments(session_id)` does the loop and yields every sentence until the session is over:
+
+```python
+for sentence in client.iter_tiktok_live_transcription_segments(session.id):
+    print(sentence.seq, sentence.text)
+
+state = client.get_tiktok_live_transcription(session.id).data.session
+print(state.status, state.end_reason, state.duration_seconds)  # "ended" "live_ended" 3540.5
+```
+
+`list_tiktok_live_transcriptions()` lists the sessions in progress (`"all"` adds the ended ones), and `stop_tiktok_live_transcription(session_id)` stops one. With the [async client](#async-client), the same methods are awaited, and the two generators are read with `async for`.
+
+A LIVE that is not on air raises `LiveEndedError`; a room or account that does not exist raises `NotFoundError` (`live_not_found`), as does an unknown session (`session_not_found`). `SystemOverloadError` means the service cannot take one more room right now: nothing was started, retry after `exc.retry_after_seconds`. `TooManyActiveSessionsError` means your organization already transcribes as many rooms at once as it may: stop a session or wait for one to end. `AccessDeniedError` means the plan does not include LIVE transcription.
+
+How long sessions and sentences are kept, the limits and the prices: see the [documentation](https://docs.vidnavigator.com).
 
 ---
 
@@ -1429,7 +1491,7 @@ if usage.usage:
         print(f"Scene analysis hours: {usage.usage.scene_analysis_hour.used}")
 ```
 
-`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`.
+`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`. `usage.usage.live_transcription_hour` (unit `"hours"`) counts the hours of TikTok LIVE transcribed.
 
 ---
 
@@ -1459,9 +1521,11 @@ except VidNavigatorError as exc:
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
 | `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id` |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
+| `LiveEndedError` | 409 | A [LIVE transcription](#tiktok-live-transcription) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting). Named `RateLimitExceeded` before 3.1.0, a name that still works |
 | `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
+| `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVE rooms at once as it may (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
 | `ServerError` | 5xx | Unexpected server error |
@@ -1511,6 +1575,13 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 3.5.0
+
+- **[TikTok LIVE transcription](#tiktok-live-transcription) in real time** (Enterprise plans): `start_tiktok_live_transcription` starts a session on a room that is on air, `stream_tiktok_live_transcription_events` yields each sentence as it is said (it reconnects and resumes by itself), `get_tiktok_live_transcription` and `iter_tiktok_live_transcription_segments` read it by polling, `list_tiktok_live_transcriptions` and `stop_tiktok_live_transcription` manage the sessions. On both clients.
+- **Two error classes:** `LiveEndedError` (the LIVE is not on air) and `TooManyActiveSessionsError` (the organization's own number of rooms at once is reached).
+- **Webhooks:** `construct_webhook_event` returns a `LiveTranscriptionWebhookEvent` for `tiktok_live_transcribe.segments` and `tiktok_live_transcribe.ended`.
+- **`get_usage`** reports `usage.live_transcription_hour`.
 
 ## What's new in 3.4.0
 

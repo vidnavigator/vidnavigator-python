@@ -5,8 +5,9 @@ Requires the ``async`` extra: ``pip install "vidnavigator[async]"``.
 
 from __future__ import annotations
 
+import asyncio
 import warnings
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Optional, Union
 
 try:  # httpx is an optional dependency
     import httpx
@@ -122,6 +123,14 @@ class AsyncVidNavigatorClient:
         submitted = await self._call(req)
         task_id = _core.submitted_task_id(req.job_type, submitted)
         return AsyncJob(self, req.job_type, task_id, submit_response=submitted)
+
+    def _live_events_timeout(self) -> "httpx.Timeout":
+        """The client's timeout, with the read timeout of the event stream."""
+        if isinstance(self.timeout, httpx.Timeout):
+            own = self.timeout
+            return httpx.Timeout(connect=own.connect, read=_core.LIVE_EVENTS_READ_TIMEOUT,
+                                 write=own.write, pool=own.pool)
+        return httpx.Timeout(self.timeout, read=_core.LIVE_EVENTS_READ_TIMEOUT)
 
     # ---------------------------------------------------------------------
     # Background jobs
@@ -586,6 +595,120 @@ class AsyncVidNavigatorClient:
             include_stream_urls=include_stream_urls,
             include_usage=include_usage,
         ))
+
+    # TikTok LIVE transcription ----------------------------------------------------
+    async def start_tiktok_live_transcription(
+        self,
+        room_id: Optional[str] = None,
+        username: Optional[str] = None,
+        url: Optional[str] = None,
+        *,
+        language: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
+        include_partials: Optional[bool] = None,
+        include_speakers: Optional[bool] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveTranscriptionStartResponse:
+        """Start transcribing a TikTok LIVE room in real time.
+
+        See :meth:`VidNavigatorClient.start_tiktok_live_transcription`.
+        """
+        return await self._call(_core.start_tiktok_live_transcription(
+            room_id=room_id,
+            username=username,
+            url=url,
+            language=language,
+            max_duration_minutes=max_duration_minutes,
+            include_partials=include_partials,
+            include_speakers=include_speakers,
+            webhook_url=webhook_url,
+        ))
+
+    async def list_tiktok_live_transcriptions(self, status: str = "active") -> models.LiveTranscriptionListResponse:
+        """List your organization's LIVE transcription sessions: ``"active"`` (default) or ``"all"``."""
+        return await self._call(_core.list_tiktok_live_transcriptions(status))
+
+    async def get_tiktok_live_transcription(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveTranscriptionResponse:
+        """Get a LIVE transcription session and the final sentences after *after_seq*."""
+        return await self._call(_core.get_tiktok_live_transcription(session_id, after_seq=after_seq, limit=limit))
+
+    async def stop_tiktok_live_transcription(self, session_id: str) -> models.LiveTranscriptionStopResponse:
+        """Stop a LIVE transcription session; it ends within a few seconds."""
+        return await self._call(_core.stop_tiktok_live_transcription(session_id))
+
+    async def stream_tiktok_live_transcription_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> AsyncIterator[models.LiveTranscriptionEvent]:
+        """Follow LIVE transcriptions as they happen: an async generator over the API's event stream.
+
+        ``async for event in client.stream_tiktok_live_transcription_events(session_id): ...``
+        Same events, parameters and reconnection as
+        :meth:`VidNavigatorClient.stream_tiktok_live_transcription_events`.
+        Closing the generator (``await events.aclose()``, or
+        ``contextlib.aclosing``) closes the connection.
+        """
+        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
+        while True:
+            params, headers = stream.request()
+            try:
+                async with self.http_client.stream(
+                    "GET",
+                    f"{self.base_url}{_core.LIVE_EVENTS_PATH}",
+                    params=params,
+                    headers={**self._headers, **headers},
+                    timeout=self._live_events_timeout(),
+                ) as response:
+                    if not response.is_success:
+                        await response.aread()
+                        _core.decode_response(response, ok=False, reason_attr="reason_phrase")
+                    stream.opened(response.status_code, response.headers.get("Content-Type"))
+                    async for chunk in response.aiter_bytes():
+                        for event in stream.feed(chunk):
+                            yield event
+                        if stream.finished:
+                            return
+            except httpx.HTTPError as exc:
+                error = VidNavigatorError(f"Request failed: {exc}")
+                if not stream.retries(error):
+                    raise error from exc
+            except VidNavigatorError as exc:
+                if not stream.retries(exc):
+                    raise
+            if not reconnect:
+                return
+            await asyncio.sleep(stream.next_delay())
+
+    async def iter_tiktok_live_transcription_segments(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SEGMENTS_POLL_INTERVAL,
+    ) -> AsyncIterator[models.LiveTranscriptSegment]:
+        """Iterate over the final sentences of a session by polling, until the session is over.
+
+        An async generator; see
+        :meth:`VidNavigatorClient.iter_tiktok_live_transcription_segments`.
+        """
+        while True:
+            page = await self.get_tiktok_live_transcription(session_id, after_seq=after_seq,
+                                                            limit=_core.LIVE_SEGMENTS_PAGE)
+            for segment in page.data.segments:
+                yield segment
+            after_seq, has_more, finished = _core.next_live_segments_page(page, after_seq)
+            if finished:
+                return
+            if not has_more:
+                await asyncio.sleep(poll_interval)
 
     # Search -----------------------------------------------------------------------
     async def search_youtube(

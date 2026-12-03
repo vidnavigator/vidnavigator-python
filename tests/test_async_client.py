@@ -130,7 +130,12 @@ def test_async_methods_share_sync_signatures(name):
     assert inspect.signature(async_method).parameters.keys() == sync_sig.parameters.keys()
     for param, sync_param in sync_sig.parameters.items():
         assert inspect.signature(async_method).parameters[param].default == sync_param.default, param
-    if name != "resume_job":
+    if name == "resume_job":
+        return
+    if inspect.isgeneratorfunction(getattr(VidNavigatorClient, name)):
+        # A generator on the sync client is an async generator here (`async for`).
+        assert inspect.isasyncgenfunction(async_method), f"{name} should be an async generator"
+    else:
         assert inspect.iscoroutinefunction(async_method), f"{name} should be async"
 
 

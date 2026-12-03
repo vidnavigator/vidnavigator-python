@@ -133,6 +133,73 @@ def test_construct_webhook_event_failed_and_tiktok_events():
     assert event.data.result["download_url_available"] is True
 
 
+def test_construct_webhook_event_live_transcription_segments():
+    from datetime import datetime, timezone
+
+    from vidnavigator.models import LiveTranscriptionWebhookEvent, LiveTranscriptSegment, WebhookEvent
+
+    delivery = {
+        "id": "evt_3",
+        "type": "tiktok_live_transcribe.segments",
+        "created_at": "2026-12-03T11:20:05.100Z",
+        "api_version": "1.0.0",
+        "data": {
+            "session_id": "3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55",
+            "segments": [
+                {"seq": 57, "start": 103.29, "end": 104.88, "text": "I'm from Gambia.", "language": "en",
+                 "speaker": "A", "timestamp": "2026-12-03T11:20:03.290Z"},
+                {"seq": 58, "start": 105.0, "end": 106.5, "text": "And you?", "language": "en",
+                 "timestamp": "2026-12-03T11:20:05.000Z", "confidence": 0.9},
+            ],
+        },
+    }
+    body = json.dumps(delivery).encode()
+    event = construct_webhook_event(body, _header(body), SECRET, now=NOW)
+    # A WebhookEvent like the others, whose data is the session's sentences instead of a job.
+    assert isinstance(event, LiveTranscriptionWebhookEvent) and isinstance(event, WebhookEvent)
+    assert (event.id, event.type, event.api_version) == ("evt_3", "tiktok_live_transcribe.segments", "1.0.0")
+    assert event.data.session_id == "3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+    first, second = event.data.segments
+    assert isinstance(first, LiveTranscriptSegment)
+    assert (first.seq, first.start, first.end, first.text, first.speaker) == (57, 103.29, 104.88, "I'm from Gambia.", "A")
+    assert first.timestamp == datetime(2026, 12, 3, 11, 20, 3, 290000, tzinfo=timezone.utc)
+    assert (second.seq, second.speaker) == (58, None)
+    assert event.data.status is None and event.data.end_reason is None and event.data.error is None
+
+
+def test_construct_webhook_event_live_transcription_ended():
+    from datetime import datetime, timezone
+
+    from vidnavigator.models import LiveTranscriptionWebhookEvent
+
+    def delivered(data):
+        body = json.dumps({"id": "evt_4", "type": "tiktok_live_transcribe.ended", "data": data}).encode()
+        return construct_webhook_event(body, _header(body), SECRET, now=NOW)
+
+    ended = delivered({"session_id": "s1", "status": "ended", "end_reason": "live_ended", "error": None,
+                       "duration_seconds": 3540.5, "segments_count": 812, "ended_at": "2026-12-03T12:17:21.000Z"})
+    assert isinstance(ended, LiveTranscriptionWebhookEvent)
+    assert (ended.data.session_id, ended.data.status, ended.data.end_reason) == ("s1", "ended", "live_ended")
+    assert (ended.data.duration_seconds, ended.data.segments_count) == (3540.5, 812)
+    assert ended.data.ended_at == datetime(2026, 12, 3, 12, 17, 21, tzinfo=timezone.utc)
+    assert ended.data.error is None and ended.data.segments is None
+
+    failed = delivered({"session_id": "s1", "status": "failed", "end_reason": None,
+                        "error": {"code": "stream_unavailable", "message": "The sound of the LIVE could not be read."},
+                        "duration_seconds": 12.0, "segments_count": 3, "ended_at": "2026-12-03T12:17:21.000Z"})
+    assert (failed.data.status, failed.data.error.code) == ("failed", "stream_unavailable")
+    assert failed.data.error.message == "The sound of the LIVE could not be read."
+
+
+def test_job_events_are_not_live_transcription_events():
+    from vidnavigator.models import LiveTranscriptionWebhookEvent, WebhookEvent
+    from vidnavigator.webhooks import LIVE_TRANSCRIPTION_EVENT_TYPES
+
+    event = construct_webhook_event(BODY, _header(), SECRET, now=NOW)
+    assert type(event) is WebhookEvent and not isinstance(event, LiveTranscriptionWebhookEvent)
+    assert LIVE_TRANSCRIPTION_EVENT_TYPES == ("tiktok_live_transcribe.segments", "tiktok_live_transcribe.ended")
+
+
 def test_construct_webhook_event_verifies_before_parsing():
     with pytest.raises(WebhookSignatureError):
         construct_webhook_event(BODY, _header(secret="other"), SECRET, now=NOW)

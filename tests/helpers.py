@@ -1,5 +1,7 @@
 """Payload builders shared by the mocked unit tests."""
 
+import json
+
 
 def accepted(job_type, task_id="task_1", webhook_url=None, **extra):
     """A 202 submit response."""
@@ -51,6 +53,74 @@ def tiktok_task(status, task_id="p1", items_key="videos", **extra):
         "status": "success",
         "data": {"task_id": task_id, "task_status": status, items_key: [], **extra},
     }
+
+
+LIVE_SESSION_ID = "3f0c1c1e-7a52-4d0e-9a3b-0d2f8c1b7e55"
+
+
+def live_session(status="listening", session_id=LIVE_SESSION_ID, **extra):
+    """A LIVE transcription session, as every `/tiktok/live/transcribe` answer carries it."""
+    over = status in ("ended", "failed")
+    return {
+        "id": session_id,
+        "status": status,
+        "end_reason": "stopped" if status == "ended" else None,
+        "error": None,
+        "room": {
+            "id": "7705498471838665494",
+            "title": "Night stream",
+            "url": "https://www.tiktok.com/@streamer/live",
+            "author": {"unique_id": "streamer", "nickname": "Streamer"},
+        },
+        "language": None,
+        "include_partials": False,
+        "include_speakers": False,
+        "max_duration_minutes": 60,
+        "created_at": "2026-12-03T11:18:20.000Z",
+        "started_at": None if status == "starting" else "2026-12-03T11:18:21.250Z",
+        "ended_at": "2026-12-03T11:20:10.000Z" if over else None,
+        "duration_seconds": 104.9,
+        "segments_count": 57,
+        "stop_requested": False,
+        **extra,
+    }
+
+
+def live_segment(seq, **extra):
+    """A final sentence of a LIVE transcription."""
+    return {
+        "seq": seq,
+        "start": float(seq),
+        "end": seq + 0.5,
+        "text": f"Sentence {seq}.",
+        "language": "en",
+        "timestamp": "2026-12-03T11:20:03.290Z",
+        **extra,
+    }
+
+
+def live_page(segments, status="listening", after_seq=0, has_more=False, partial=None):
+    """A `GET /tiktok/live/transcribe/{session_id}` answer."""
+    return {
+        "status": "success",
+        "data": {
+            "session": live_session(status),
+            "segments": segments,
+            "partial": partial,
+            "pagination": {
+                "after_seq": after_seq,
+                "next_after_seq": segments[-1]["seq"] if segments else after_seq,
+                "has_more": has_more,
+            },
+        },
+    }
+
+
+def sse(event, data, event_id=None):
+    """One Server-Sent Event, as the API writes it (bytes)."""
+    head = f"id: {event_id}\n" if event_id is not None else ""
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return f"{head}event: {event}\ndata: {payload}\n\n".encode("utf-8")
 
 
 def partial_youtube_search():

@@ -48,6 +48,10 @@ TEST_TWEET_ID = os.getenv("VIDNAVIGATOR_TWEET_ID")
 # A non-YouTube video that speech-to-text can process (e.g. a TikTok or Instagram reel).
 TEST_TRANSCRIBE_URL = os.getenv("VIDNAVIGATOR_TRANSCRIBE_URL")
 TEST_WATCH_URL = os.getenv("VIDNAVIGATOR_WATCH_URL")
+# TikTok LIVE transcription is opt-in: it needs an Enterprise key and transcribes a real LIVE.
+# The room is VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID when set, else one found by LIVE search.
+LIVE_TRANSCRIBE_TESTS = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS")
+LIVE_TRANSCRIBE_ROOM_ID = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID")
 TIKTOK_TIMEOUT_SECONDS = int(os.getenv("VIDNAVIGATOR_TIKTOK_TIMEOUT_SECONDS", "180"))
 ASYNC_JOB_TIMEOUT_SECONDS = int(os.getenv("VIDNAVIGATOR_ASYNC_TIMEOUT_SECONDS", "300"))
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -461,6 +465,82 @@ def test_tiktok_live_room_unknown_is_not_found(client):
     with pytest.raises(NotFoundError) as exc_info:
         client.get_tiktok_live_room(room_id="123")
     assert exc_info.value.error_code == "live_not_found"
+
+
+# -- TikTok LIVE transcription (opt-in) ------------------------------------
+
+live_transcription = pytest.mark.skipif(
+    not LIVE_TRANSCRIBE_TESTS,
+    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (Enterprise key) to run the LIVE transcription tests",
+)
+
+
+def _live_room_on_air(client):
+    if LIVE_TRANSCRIBE_ROOM_ID:
+        return LIVE_TRANSCRIBE_ROOM_ID
+    rooms = client.search_tiktok_live(query="gaming", max_results=5, include_stream_urls=False, webhook_url="",
+                                      timeout=TIKTOK_TIMEOUT_SECONDS).data.results or []
+    assert rooms, "no LIVE room for 'gaming' in the US"
+    return max(rooms, key=lambda r: (r.stats.viewers or 0)).id
+
+
+@live_transcription
+def test_tiktok_live_transcription_lifecycle(client):
+    room_id = _live_room_on_air(client)
+    started = client.start_tiktok_live_transcription(room_id=room_id, include_partials=True, max_duration_minutes=5)
+    session = started.data.session
+    try:
+        assert session.id and session.is_active and session.room.id == room_id
+        assert session.include_partials is True and session.max_duration_minutes == 5
+        assert isinstance(session.created_at, datetime)
+        assert started.data.events_url.endswith(f"/tiktok/live/transcribe/events?session_id={session.id}")
+        assert started.data.check_status_url.endswith(f"/tiktok/live/transcribe/{session.id}")
+
+        # One session per room: starting it again returns the running one.
+        assert client.start_tiktok_live_transcription(room_id=room_id).data.session.id == session.id
+        assert session.id in [s.id for s in client.list_tiktok_live_transcriptions().data.sessions]
+
+        # The stream of the session from its first event: `started` comes first (or `ended` if it failed).
+        events = client.stream_tiktok_live_transcription_events(session.id, after=0)
+        first = next(events)
+        events.close()
+        assert first.event in ("started", "ended") and first.session_id == session.id and first.id > 0
+
+        page = client.get_tiktok_live_transcription(session.id, limit=5)
+        assert page.data.session.id == session.id and page.data.pagination.after_seq == 0
+        for segment in page.data.segments:  # a LIVE can be silent: no sentence is not a failure
+            assert segment.seq >= 1 and segment.text and segment.end >= segment.start
+    finally:
+        stopped = client.stop_tiktok_live_transcription(session.id).data.session
+    assert stopped.stop_requested or stopped.is_finished
+
+    deadline = time.time() + 60
+    state = client.get_tiktok_live_transcription(session.id, limit=1).data.session
+    while not state.is_finished:
+        assert time.time() < deadline, "the session did not end within a minute of the stop"
+        time.sleep(1)
+        state = client.get_tiktok_live_transcription(session.id, limit=1).data.session
+    assert state.status in ("ended", "failed") and isinstance(state.ended_at, datetime)
+    if state.status == "ended":
+        assert state.end_reason in ("stopped", "live_ended")
+
+    # Read again from its first event, the stream of a session that is over ends by itself.
+    replay = list(client.stream_tiktok_live_transcription_events(session.id, after=0))
+    assert replay[-1].event == "ended" and replay[-1].data["status"] == state.status
+    finals = [e.segment.seq for e in replay if e.event == "final"]
+    assert finals == list(range(1, len(finals) + 1))
+    assert [s.seq for s in client.iter_tiktok_live_transcription_segments(session.id)] == finals
+
+
+@live_transcription
+def test_tiktok_live_transcription_unknown_session_is_not_found(client):
+    unknown = "00000000-0000-4000-8000-000000000000"
+    for call in (lambda: client.get_tiktok_live_transcription(unknown),
+                 lambda: client.stop_tiktok_live_transcription(unknown),
+                 lambda: next(client.stream_tiktok_live_transcription_events(unknown))):
+        with pytest.raises(NotFoundError) as exc_info:
+            call()
+        assert exc_info.value.error_code == "session_not_found"
 
 
 # -- Background jobs -------------------------------------------------------
