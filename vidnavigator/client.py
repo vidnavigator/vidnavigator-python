@@ -949,7 +949,10 @@ class VidNavigatorClient:
         :class:`~vidnavigator.RateLimitExceededError`...). On a reconnection
         such an answer is raised too; only a broken connection or a 5xx answer
         is tried again. Closing the generator (``events.close()``, or
-        ``contextlib.closing``) closes the connection.
+        ``contextlib.closing``) closes the connection. It does not stop the
+        session (Ctrl+C neither): stop it with
+        :meth:`stop_tiktok_live_transcription`, or it stops by itself, with
+        ``end_reason`` ``"no_reader"``, once nobody follows it for a while.
         """
         stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
         connect_timeout = self.timeout[0] if isinstance(self.timeout, tuple) else self.timeout
