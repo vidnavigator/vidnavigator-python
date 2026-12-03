@@ -98,7 +98,7 @@ Some integration tests need extra inputs and are skipped unless these are set:
 | `VIDNAVIGATOR_TRANSCRIBE_URL` | Async transcription success path (a short non-YouTube video, e.g. a TikTok URL) |
 | `VIDNAVIGATOR_WATCH_URL` | Watch success path (a short video on any supported platform) |
 | `VIDNAVIGATOR_TWEET_ID` | Tweet claim analysis test (e.g. `1585841080431321088`) |
-| `VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1` | TikTok LIVE transcription lifecycle: a real LIVE is transcribed for a few seconds, then stopped (Enterprise key). The room is found by LIVE search, or is `VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID` when set |
+| `VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1` | TikTok LIVE transcription lifecycle: a real LIVE is transcribed for a few seconds, then stopped (it uses credits). The room is found by LIVE search, or is `VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID` when set |
 | `VIDNAVIGATOR_BASE_URL` | Run against a local or staging API (local backend: `http://localhost:5001/v1`) |
 | `VIDNAVIGATOR_PLATFORM_TESTS=1` | `tests/test_platforms.py`: captions and speech-to-text on every supported platform (billed) |
 | `VIDNAVIGATOR_WEBHOOK_SITE_TOKEN` + `VIDNAVIGATOR_WEBHOOK_SECRET` | `tests/test_webhook_delivery.py`: real signed deliveries, read back from a webhook.site inbox that is the account's default webhook |

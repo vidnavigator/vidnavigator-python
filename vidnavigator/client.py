@@ -844,8 +844,9 @@ class VidNavigatorClient:
         returns the running session instead of a second one. The room must be
         on air: a LIVE that is not raises
         :class:`~vidnavigator.LiveEndedError`, a room or account that does not
-        exist :class:`~vidnavigator.NotFoundError`. Available on Enterprise
-        plans (:class:`~vidnavigator.AccessDeniedError` otherwise).
+        exist :class:`~vidnavigator.NotFoundError`. Past the number of rooms
+        your plan transcribes at once,
+        :class:`~vidnavigator.TooManyActiveSessionsError`.
         :class:`~vidnavigator.SystemOverloadError` means the service cannot
         take one more room right now: nothing was started, retry after
         ``retry_after_seconds``. The call waits up to two minutes, whatever the

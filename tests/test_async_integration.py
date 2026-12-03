@@ -37,7 +37,7 @@ SCHEMA = {"type": "object", "properties": {"mood": {"type": "string", "descripti
 TRANSCRIBE_URL = os.getenv("VIDNAVIGATOR_TRANSCRIBE_URL")
 WATCH_URL = os.getenv("VIDNAVIGATOR_WATCH_URL")
 TWEET_ID = os.getenv("VIDNAVIGATOR_TWEET_ID")
-# Opt-in (Enterprise key, a real LIVE is transcribed); see tests/test_integration.py.
+# Opt-in (a real LIVE is transcribed, credits are used); see tests/test_integration.py.
 LIVE_TRANSCRIBE_TESTS = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS")
 LIVE_TRANSCRIBE_ROOM_ID = os.getenv("VIDNAVIGATOR_LIVE_TRANSCRIBE_ROOM_ID")
 JOB_TIMEOUT = int(os.getenv("VIDNAVIGATOR_ASYNC_TIMEOUT_SECONDS", "300"))
@@ -191,7 +191,7 @@ def test_tiktok_search_and_pagination():
 
 @pytest.mark.skipif(
     not LIVE_TRANSCRIBE_TESTS,
-    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (Enterprise key) to run the LIVE transcription tests",
+    reason="set VIDNAVIGATOR_LIVE_TRANSCRIBE_TESTS=1 (uses credits) to run the LIVE transcription tests",
 )
 def test_tiktok_live_transcription_lifecycle():
     async def go(client):
