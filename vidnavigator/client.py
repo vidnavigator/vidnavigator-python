@@ -581,7 +581,7 @@ class VidNavigatorClient:
             ``"last_3_months"`` or ``"last_6_months"`` (rolling windows).
         country:
             Two-letter country code (``"fr"``, ``"de"``, ...) whose TikTok
-            results you get. Defaults to ``"gb"``; ``"us"`` is not supported.
+            results you get. Defaults to ``"ca"``; ``"us"`` is not supported.
             The API lists the accepted codes.
         webhook_url:
             Passed through to the API (``""`` opts out of your account

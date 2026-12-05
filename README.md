@@ -1092,7 +1092,7 @@ print(result.data.stats.sort_by, result.data.stats.published_within)  # what the
 | `published_within` | `str` | `"all"`, `"past_24_hours"`, `"this_week"`, `"this_month"`, `"last_3_months"` or `"last_6_months"` (rolling windows) |
 | `after_datetime` / `before_datetime` | `str` / `date` / `datetime` | Exact publish-date bounds |
 | `min_likes` / `max_likes` / `min_views` / `max_views` | `int` | Engagement filters |
-| `country` | `str` | Two-letter code (`"fr"`, `"de"`, `"jp"`, ...) whose TikTok results you get. Default `"gb"`. `"us"` is refused: TikTok asks US visitors to log in. |
+| `country` | `str` | Two-letter code (`"fr"`, `"de"`, `"jp"`, ...) whose TikTok results you get. Default `"ca"`. `"us"` is refused: TikTok asks US visitors to log in. |
 | `webhook_url` | `str` | Optional; see [Webhooks](#webhooks) |
 | `limit` | `int` | Optional: return only the first page of this size (up to 500) instead of every result |
 | `include_usage`, `timeout` | | As for other [job methods](#background-jobs) |

@@ -612,7 +612,7 @@ class TikTokSearchTask(_TaskStatusMixin, BaseModel):
     task_id: Optional[str] = Field(None, alias="task_id")
     task_status: Optional[str] = Field(None, alias="task_status")
     query: Optional[str] = None
-    # Country whose TikTok results the search returned (``gb`` by default).
+    # Country whose TikTok results the search returned (``ca`` by default).
     country: Optional[str] = None
     parallel_search_slices: Optional[int] = Field(None, alias="parallel_search_slices")
     filters: Optional[TikTokSearchFilters] = None
