@@ -168,7 +168,6 @@ _STATUS_EXCEPTIONS = {
 _ERROR_CODE_EXCEPTIONS = {
     "insufficient_credits": InsufficientCreditsError,
     "insufficient_credits_video_search": InsufficientCreditsError,
-    "limit_exceeded": InsufficientCreditsError,  # the API's code for it before November 2026
     "too_many_active_jobs": TooManyActiveJobsError,
     "too_many_active_sessions": TooManyActiveSessionsError,
     "live_ended": LiveEndedError,

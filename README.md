@@ -1749,6 +1749,8 @@ One client can be reused for any number of calls. If you use threads, create one
 | `RateLimitExceeded` | `RateLimitExceededError` |
 | `JobTimeoutError` | `TaskTimeoutError` |
 | `vidnavigator.models.ExtractionTokenUsage` | `vidnavigator.models.UsageBlock` |
+| The 402 code `limit_exceeded` read as `InsufficientCreditsError` | Nothing: the API sends `insufficient_credits` since November 2026 (another 402 still raises `PaymentRequiredError`) |
+| `usage.prompt_tokens`, `usage.completion_tokens` and `usage.total_tokens` on the `UsageBlock` | `usage.analysis_tokens` (`prompt_tokens`, `completion_tokens`, `total_tokens`), read from the `analysis_request` charge. The API no longer sent the flat copies |
 | `task.data.error_message` on TikTok profile, search and LIVE search tasks | `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
 | `get_usage().data.usage.video_transcripts`, `youtube_transcripts`, `video_searches`, `video_analyses`, `video_scene_analyses` and `video_uploads` | The counters per meter: `standard_request`, `residential_request`, `search_request`, `analysis_request`, `transcription_hour`, `watch_hour`... The API no longer sent the old ones |
 
@@ -1808,7 +1810,7 @@ A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` 
 ## What's new in 3.1.0
 
 - **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names worked until 4.0.0.
-- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raise `InsufficientCreditsError`; `exc.error_code` carries the code the API sent.
+- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raised `InsufficientCreditsError` until 4.0.0, which reads `insufficient_credits` only; `exc.error_code` carries the code the API sent.
 
 ## What's new in 3.0.2
 

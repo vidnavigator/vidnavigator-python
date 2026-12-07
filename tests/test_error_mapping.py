@@ -232,9 +232,9 @@ def test_a_full_storage_raises_storage_quota_exceeded_which_is_a_payment_require
     assert type(plain) is PaymentRequiredError
 
 
-# Out of credits: `insufficient_credits` (the code before was `limit_exceeded`), the
-# same class as the JavaScript SDK, and still a PaymentRequiredError.
-@pytest.mark.parametrize("code", ["insufficient_credits", "limit_exceeded"])
+# Out of credits: `insufficient_credits`, the same class as the JavaScript SDK, and still a
+# PaymentRequiredError. The API's former code, `limit_exceeded`, is no longer read (4.0.0).
+@pytest.mark.parametrize("code", ["insufficient_credits", "insufficient_credits_video_search"])
 def test_out_of_credits_raises_insufficient_credits_error(client, code):
     body = {"status": "error", "error": code, "error_code": code, "message": "Not enough credits."}
     with patch.object(client.session, "request", return_value=_mock_response(402, body)):

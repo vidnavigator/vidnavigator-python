@@ -292,10 +292,10 @@ class UsageBlock(BaseModel):
     """Per-call usage disclosure returned when ``include_usage=true``.
 
     Lists every meter that fired (``charges``) and the net credits deducted.
-    For LLM endpoints (extract/youtube search) the ``analysis_request``
-    charge carries a nested :class:`UsageTokens`. ``/extract/*`` responses may
-    also echo the token counts as flat ``prompt_tokens`` / ``completion_tokens``
-    / ``total_tokens`` fields, which remain accessible here for convenience.
+    For AI endpoints (``/extract``, ``/extract/file``, ``/youtube/search``
+    with ``analyze``) the ``analysis_request`` charge carries the request's
+    token counts as a nested :class:`UsageTokens`: read them with
+    :attr:`analysis_tokens`.
     """
 
     charges: Optional[List[UsageCharge]] = None
@@ -304,9 +304,6 @@ class UsageBlock(BaseModel):
     # Absent (None) on plans without a credit limit.
     credits_remaining_after: Optional[float] = Field(None, alias="credits_remaining_after")
     waived: Optional[UsageWaived] = None
-    prompt_tokens: Optional[int] = Field(None, alias="prompt_tokens")
-    completion_tokens: Optional[int] = Field(None, alias="completion_tokens")
-    total_tokens: Optional[int] = Field(None, alias="total_tokens")
 
     @property
     def analysis_tokens(self) -> Optional[UsageTokens]:
@@ -314,12 +311,6 @@ class UsageBlock(BaseModel):
         for charge in self.charges or []:
             if charge.service_type == "analysis_request" and charge.tokens is not None:
                 return charge.tokens
-        if any(v is not None for v in (self.prompt_tokens, self.completion_tokens, self.total_tokens)):
-            return UsageTokens(
-                prompt_tokens=self.prompt_tokens,
-                completion_tokens=self.completion_tokens,
-                total_tokens=self.total_tokens,
-            )
         return None
 
     def charge_for(self, service_type: str) -> Optional[UsageCharge]:
