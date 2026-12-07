@@ -867,7 +867,7 @@ class TikTokLiveSearchTask(_TaskStatusMixin, BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# TikTok LIVE transcription in real time
+# LIVE transcription in real time: TikTok and YouTube
 # ---------------------------------------------------------------------------
 
 
@@ -884,7 +884,13 @@ class LiveTranscriptionError(BaseModel):
 
 
 class LiveTranscriptionRoom(BaseModel):
-    """The room a session transcribes."""
+    """The LIVE a session transcribes.
+
+    TikTok: the room (``id`` the room ID, ``url`` ``https://www.tiktok.com/@username/live``,
+    ``author`` the streamer: ``unique_id`` the username, ``nickname`` the display name).
+    YouTube: the live video (``id`` the video ID, ``url`` its watch URL, ``author`` the
+    channel: ``unique_id`` the channel ID ``UC...``, ``nickname`` the channel's name).
+    """
 
     id: Optional[str] = None
     title: Optional[str] = None
@@ -894,16 +900,18 @@ class LiveTranscriptionRoom(BaseModel):
 
 
 class LiveTranscriptionSession(BaseModel):
-    """A real-time transcription session on one TikTok LIVE room.
+    """A real-time transcription session on one LIVE: a TikTok LIVE room or a YouTube live.
 
-    ``status`` goes from ``"starting"`` to ``"listening"`` (a second or two
-    later), then to ``"ended"`` (``end_reason`` says why: ``"live_ended"``,
-    ``"stopped"``, ``"max_duration_reached"``, ``"insufficient_credits"`` or
-    ``"no_reader"``: nobody followed the session for a while)
-    or ``"failed"`` (``error`` says why).
+    ``platform`` is ``"tiktok"`` or ``"youtube"``. ``status`` goes from
+    ``"starting"`` to ``"listening"`` (a second or two later), then to
+    ``"ended"`` (``end_reason`` says why: ``"live_ended"``, ``"stopped"``,
+    ``"max_duration_reached"``, ``"insufficient_credits"`` or ``"no_reader"``:
+    nobody followed the session for a while) or ``"failed"`` (``error`` says why).
     """
 
     id: Optional[str] = None
+    # ``"tiktok"`` or ``"youtube"``: the platform the session was started on.
+    platform: Optional[str] = None
     status: Optional[str] = None
     end_reason: Optional[str] = Field(None, alias="end_reason")
     error: Optional[LiveTranscriptionError] = None
@@ -966,16 +974,18 @@ class LiveTranscriptionEvent(BaseModel):
 
     ``event`` is ``"started"``, ``"final"``, ``"partial"`` or ``"ended"``.
     ``id`` is the number of the event, the one to resume after; a ``partial``
-    has none. ``data`` is the event's JSON object as the API sent it; a
-    ``final`` also has its sentence as ``segment`` and a ``partial`` the
-    sentence being said as ``partial``. An ``ended`` event's ``data`` holds
-    ``status``, ``end_reason``, ``error``, ``duration_seconds``,
-    ``segments_count`` and ``ended_at``.
+    has none. ``platform`` is the session's, ``"tiktok"`` or ``"youtube"``.
+    ``data`` is the event's JSON object as the API sent it; a ``final`` also
+    has its sentence as ``segment`` and a ``partial`` the sentence being said
+    as ``partial``. An ``ended`` event's ``data`` holds ``status``,
+    ``end_reason``, ``error``, ``duration_seconds``, ``segments_count`` and
+    ``ended_at``.
     """
 
     event: str
     id: Optional[int] = None
     session_id: Optional[str] = Field(None, alias="session_id")
+    platform: Optional[str] = None
     data: Dict[str, Any] = Field(default_factory=dict)
     segment: Optional[LiveTranscriptSegment] = None
     partial: Optional[LiveTranscriptPartial] = None
@@ -1331,14 +1341,15 @@ class TikTokLiveRoomResponse(BaseModel):
 
 class LiveTranscriptionStartData(BaseModel):
     session: LiveTranscriptionSession
-    # The event stream of this session: ``/v1/tiktok/live/transcribe/events?session_id=<id>``.
+    # The event stream of this session: ``/v1/tiktok/live/transcribe/events?session_id=<id>``
+    # (``/v1/youtube/...`` for a YouTube live).
     events_url: Optional[str] = Field(None, alias="events_url")
-    # The session and its final sentences: ``/v1/tiktok/live/transcribe/<id>``.
+    # The session and its final sentences: ``/v1/tiktok/live/transcribe/<id>`` (``/v1/youtube/...``).
     check_status_url: Optional[str] = Field(None, alias="check_status_url")
 
 
 class LiveTranscriptionStartResponse(BaseModel):
-    """A session just started, or the running one when the organization already transcribes the room."""
+    """A session just started, or the running one when the organization already transcribes the LIVE."""
 
     status: str
     data: LiveTranscriptionStartData
@@ -1507,12 +1518,15 @@ class WebhookEvent(BaseModel):
 class LiveTranscriptionWebhookData(BaseModel):
     """``data`` of a LIVE transcription webhook event.
 
-    ``tiktok_live_transcribe.segments`` carries ``session_id`` and ``segments``;
-    ``tiktok_live_transcribe.ended`` carries ``session_id`` and the closing
-    state of the session.
+    ``tiktok_live_transcribe.segments`` (``youtube_live_transcribe.segments``)
+    carries ``session_id``, ``platform`` and ``segments``;
+    ``tiktok_live_transcribe.ended`` (``youtube_live_transcribe.ended``) carries
+    ``session_id``, ``platform`` and the closing state of the session.
     """
 
     session_id: Optional[str] = Field(None, alias="session_id")
+    # ``"tiktok"`` or ``"youtube"``: the session's platform.
+    platform: Optional[str] = None
     # ``segments`` events: the final sentences since the previous delivery, in order.
     segments: Optional[List[LiveTranscriptSegment]] = None
     # ``ended`` events: ``"ended"`` or ``"failed"``.
@@ -1529,10 +1543,11 @@ class LiveTranscriptionWebhookEvent(WebhookEvent):
 
     ``type`` is ``"tiktok_live_transcribe.segments"`` (the final sentences
     since the previous delivery) or ``"tiktok_live_transcribe.ended"`` (sent
-    once, when the session is over). Signed like every webhook; the
-    ``X-VidNavigator-Task-Id`` header holds the session id.
+    once, when the session is over); ``"youtube_live_transcribe.segments"``
+    and ``"youtube_live_transcribe.ended"`` for a YouTube live. Signed like
+    every webhook; the ``X-VidNavigator-Task-Id`` header holds the session id.
     :func:`~vidnavigator.construct_webhook_event` returns this class for these
-    two types.
+    four types.
     """
 
     data: Optional[LiveTranscriptionWebhookData] = None  # type: ignore[assignment]

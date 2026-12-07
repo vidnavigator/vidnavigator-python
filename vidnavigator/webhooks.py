@@ -22,9 +22,14 @@ TASK_ID_HEADER = "X-VidNavigator-Task-Id"
 
 DEFAULT_TOLERANCE_SECONDS = 300
 
-#: The event types of a LIVE transcription session's webhook: the final sentences since the
-#: previous delivery, and the end of the session. Their ``data`` is not a job's.
-LIVE_TRANSCRIPTION_EVENT_TYPES = ("tiktok_live_transcribe.segments", "tiktok_live_transcribe.ended")
+#: The event types of a LIVE transcription session's webhook, TikTok then YouTube: the final
+#: sentences since the previous delivery, and the end of the session. Their ``data`` is not a job's.
+LIVE_TRANSCRIPTION_EVENT_TYPES = (
+    "tiktok_live_transcribe.segments",
+    "tiktok_live_transcribe.ended",
+    "youtube_live_transcribe.segments",
+    "youtube_live_transcribe.ended",
+)
 
 
 def _to_bytes(value: Union[str, bytes]) -> bytes:
@@ -103,9 +108,10 @@ def construct_webhook_event(
     """Verify a webhook delivery and parse it into a :class:`~vidnavigator.models.WebhookEvent`.
 
     The events of a LIVE transcription session (``tiktok_live_transcribe.segments``
-    and ``tiktok_live_transcribe.ended``) come back as a
+    and ``tiktok_live_transcribe.ended``, or ``youtube_live_transcribe.*`` for a
+    YouTube live) come back as a
     :class:`~vidnavigator.models.LiveTranscriptionWebhookEvent`, whose ``data``
-    holds the ``session_id`` and the sentences or the closing state.
+    holds the ``session_id``, the ``platform`` and the sentences or the closing state.
     """
     verify_webhook_signature(
         payload,
