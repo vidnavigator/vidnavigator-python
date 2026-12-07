@@ -191,8 +191,6 @@ print(resp.data.transcript)
 | `fallback_to_metadata` | `bool` | Return metadata with an empty transcript instead of raising `NotFoundError` when no captions exist |
 | `include_usage` | `bool` | Attach a per-call `usage` block (see [Per-call usage](#per-call-usage)) |
 
-> `get_youtube_transcript` still works as a deprecated alias for `get_transcript`.
-
 ### Speech-to-text
 
 For videos without captions, `transcribe_video` runs speech-to-text. It runs as a [background job](#background-jobs): the call submits the video, waits until the transcript is ready, and returns it. Long videos work the same way as short ones.
@@ -929,7 +927,7 @@ client = AsyncVidNavigatorClient(
 )
 ```
 
-Close the client with `await client.aclose()`, or use `async with`. A client you pass as `http_client` is not closed for you. The [webhook helpers](#webhooks) are plain functions and work unchanged in async code. The deprecated sync aliases `get_youtube_transcript` and `search_videos` are not available on the async client.
+Close the client with `await client.aclose()`, or use `async with`. A client you pass as `http_client` is not closed for you. The [webhook helpers](#webhooks) are plain functions and work unchanged in async code.
 
 ---
 
@@ -1414,8 +1412,6 @@ if results.status == "partial":
     print(f"Credits ran out: {len(results.data.results)} videos analysed")
 ```
 
-> `search_videos` still works as a deprecated alias for `search_youtube(..., analyze=True)`.
-
 ### Search your uploaded files
 
 Search the content of your [uploaded files](#file-uploads) in natural language. Results are ranked by relevance, with the timestamps where the matching content appears:
@@ -1644,13 +1640,13 @@ except VidNavigatorError as exc:
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A [LIVE transcription](#tiktok-live-transcription) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
-| `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting). Named `RateLimitExceeded` before 3.1.0, a name that still works |
+| `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVE rooms at once as it may (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
 | `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) |
-| `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id`. Named `JobTimeoutError` before 3.1.0, a name that still works |
+| `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
 
@@ -1703,8 +1699,22 @@ One client can be reused for any number of calls. If you use threads, create one
 - **The AI search is `search_youtube(..., analyze=True)`**, with the parameters and the `VideoSearchResponse` of `search_youtube` in 3.x, partial results included. See [Search YouTube](#search-youtube).
 - **A parameter of the other mode raises `ValueError`** before anything is sent, naming the mode it needs: `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus="recency"` or `"brevity"` need `analyze=True`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` need the search without AI.
 - **Typed for each mode:** type checkers know that `analyze=True` returns a `VideoSearchResponse`, and the default a `YouTubeSearchListResponse`.
-- `list_youtube_search` stays, the same as `search_youtube` without `analyze`. The deprecated `search_videos` still runs the AI search. On both clients.
+- `list_youtube_search` stays, the same as `search_youtube` without `analyze`. On both clients.
 - The API does not change: `POST /v1/youtube/search` without `analyze` is still the AI search. The SDK now sends `analyze` with every search.
+- **Breaking: the deprecated methods, parameters and aliases are removed.** Each one has its replacement:
+
+| Removed | Use instead |
+|---|---|
+| `get_youtube_transcript(...)` | `get_transcript(...)` |
+| `search_videos(...)` | `search_youtube(..., analyze=True)` |
+| `analyze_file_scenes(file_id)` | `watch_file(file_id)` |
+| `detail=` on `watch_video`, `submit_watch_video` and `client.watch` | Nothing: leave it out. The API no longer used it |
+| `RateLimitExceeded` | `RateLimitExceededError` |
+| `JobTimeoutError` | `TaskTimeoutError` |
+| `vidnavigator.models.ExtractionTokenUsage` | `vidnavigator.models.UsageBlock` |
+| `task.data.error_message` on TikTok profile, search and LIVE search tasks | `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
+| `get_usage().data.usage.video_transcripts`, `youtube_transcripts`, `video_searches`, `video_analyses`, `video_scene_analyses` and `video_uploads` | The counters per meter: `standard_request`, `residential_request`, `search_request`, `analysis_request`, `transcription_hour`, `watch_hour`... The API no longer sent the old ones |
+
 - 4.0.0 also brings the changes of [3.7.0](#whats-new-in-370), which was not published on its own.
 
 **Migration:** code that used `search_youtube()` for the AI analysis must now pass `analyze=True`.
@@ -1748,17 +1758,17 @@ A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` 
 ## What's new in 3.3.0
 
 - **The SDK calls the new extraction paths:** `extract_video_data`, `submit_extract_video_data` and `client.extract_video` submit to `POST /v1/extract/async` and poll `GET /v1/extract/{task_id}` (the job's `check_status_url`). The job type is still `"extract_video"`, and nothing else changes: same parameters, same results.
-- **`watch_file(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file`, the file id in the JSON body; it returns a `FileScenesResponse`, as before. `analyze_file_scenes(file_id)` remains as an alias of `watch_file`.
+- **`watch_file(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file`, the file id in the JSON body; it returns a `FileScenesResponse`, as before. `analyze_file_scenes(file_id)` remained as an alias of `watch_file` until 4.0.0.
 
 ## What's new in 3.2.0
 
 - **Watching is counted in hours of video.** The scenes (`watch_video`, and `include_scenes` on extraction, tweet analysis and uploaded files) are charged on the new `watch_hour` meter, in hours, instead of `frame_analysis`: read `usage.charge_for("watch_hour")` on a call, and `get_usage().data.usage.watch_hour` (unit `"hours"`) for the period. Prices: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 - **`usage.frame_analysis` stays** in `get_usage`: it counts the scenes charged in frames earlier in the period. `frames_analyzed` is unchanged.
-- **`detail` on watch is deprecated:** the API no longer uses it and the SDK no longer sends it.
+- **`detail` on watch is deprecated:** the API no longer uses it and the SDK no longer sends it. Removed in 4.0.0.
 
 ## What's new in 3.1.0
 
-- **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names still work.
+- **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names worked until 4.0.0.
 - **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raise `InsufficientCreditsError`; `exc.error_code` carries the code the API sent.
 
 ## What's new in 3.0.2
@@ -1792,7 +1802,7 @@ A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` 
 ## What's new in 2.5.0
 
 - **Scenes in extraction:** `include_scenes=True` on `extract_video_data` and `extract_file_data` uses what the video or file shows (its scenes, with the text on screen) together with the transcript. The results carry `frames_analyzed`. (The analysis methods got it too, and a background job; they were removed in 3.0.0.)
-- **[Scenes of a file](#scenes-of-a-file):** `upload_file(..., include_scenes=True)`, `analyze_file_scenes(file_id)`, `file_info.scenes_status`, and the scenes in `get_file`. `ScenesNotAvailableError` when they are asked for and not there yet.
+- **[Scenes of a file](#scenes-of-a-file):** `upload_file(..., include_scenes=True)`, `analyze_file_scenes(file_id)` (now `watch_file`), `file_info.scenes_status`, and the scenes in `get_file`. `ScenesNotAvailableError` when they are asked for and not there yet.
 
 ## What's new in 2.4.0
 
@@ -1837,7 +1847,7 @@ Version 2.0 runs speech-to-text and TikTok operations as background jobs. Most c
 | `extract_video_data(..., include_usage=True).usage.total_tokens` | Use `usage.analysis_tokens.total_tokens` |
 | `submit_tiktok_profile_scrape` / `submit_tiktok_search` returned the submit response | They return a `Job`. `job.data.task_id` still works; **`job.status` is now a method**, so replace `task.status == "success"` checks. |
 | Manual polling loops on `get_tiktok_profile_scrape` | `scrape_tiktok_profile(...)`, or `job.result()` on a submitted job |
-| `task.data.error_message` on failed TikTok tasks | Deprecated; read `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
+| `task.data.error_message` on failed TikTok tasks | Removed in 4.0.0; read `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
 | A 401 raised the generic `VidNavigatorError` | It raises `AuthenticationError` |
 
 New in 2.0: `submit_transcribe_video`, `submit_extract_video_data`, `submit_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `resume_job`, `webhook_url` on every job method, `sort_by` and `published_within` for TikTok search, the webhook helpers, and `status_code` / `error_code` / `docs_url` / `payload` on every API exception.

@@ -14,11 +14,11 @@ from vidnavigator import (
     AsyncVidNavigatorClient,
     AuthenticationError,
     BadRequestError,
-    JobTimeoutError,
     NotFoundError,
     PaymentRequiredError,
     ServerError,
     SystemOverloadError,
+    TaskTimeoutError,
     TooManyActiveJobsError,
     VidNavigatorClient,
     VidNavigatorError,
@@ -109,7 +109,7 @@ def body(request):
 # Parity with the sync client
 # ---------------------------------------------------------------------------
 
-SYNC_ONLY = {"get_youtube_transcript", "search_videos", "close"}
+SYNC_ONLY = {"close"}
 
 
 def _public_methods(cls):
@@ -413,19 +413,19 @@ def test_upload_file_waiting_for_completion_raises_the_read_timeout(tmp_path):
     assert plain == 30
 
 
-def test_watch_file_and_its_alias_post_the_file_id():
+def test_watch_file_posts_the_file_id():
     started = {"status": "success", "data": {"file_id": "f1", "scenes_status": "processing", "message": "started"}}
     api = Api().on("POST", "/v1/watch/file", (202, started))
 
     async def go():
         async with make_client(api) as client:
-            return await client.watch_file("f1"), await client.analyze_file_scenes("f1")
+            return await client.watch_file("f1")
 
-    watched, aliased = run(go())
-    assert watched.data.scenes_status == "processing" and aliased.data.file_id == "f1"
-    assert [(r.method, r.url.path) for r in api.requests] == [("POST", "/v1/watch/file")] * 2
-    assert all(body(r) == {"file_id": "f1"} for r in api.requests)
-    assert all(r.headers["Content-Type"] == "application/json" for r in api.requests)
+    watched = run(go())
+    assert watched.data.scenes_status == "processing" and watched.data.file_id == "f1"
+    assert [(r.method, r.url.path) for r in api.requests] == [("POST", "/v1/watch/file")]
+    assert body(api.requests[0]) == {"file_id": "f1"}
+    assert api.requests[0].headers["Content-Type"] == "application/json"
 
 
 def test_upload_missing_file_raises_before_request(tmp_path):
@@ -682,7 +682,7 @@ def test_timeout_carries_task_id_and_resumable_async_handle():
 
     async def go():
         async with make_client(api) as client:
-            with pytest.raises(JobTimeoutError) as exc_info:
+            with pytest.raises(TaskTimeoutError) as exc_info:
                 await client.transcribe_video(video_url="https://ig/x", timeout=5)
             exc = exc_info.value
             api.routes[("GET", "/v1/transcribe/t-42")] = [

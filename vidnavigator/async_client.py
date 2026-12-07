@@ -6,7 +6,6 @@ Requires the ``async`` extra: ``pip install "vidnavigator[async]"``.
 from __future__ import annotations
 
 import asyncio
-import warnings
 from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union, overload
 
 try:  # httpx is an optional dependency
@@ -201,17 +200,14 @@ class AsyncVidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start watching a video and return the job's handle immediately.
 
-        *detail* is deprecated and ignored: the API no longer uses it.
+        See :meth:`VidNavigatorClient.submit_watch_video`.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         return await self._submit(_core.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -223,7 +219,6 @@ class AsyncVidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         include_usage: bool = False,
@@ -234,8 +229,6 @@ class AsyncVidNavigatorClient:
 
         See :meth:`VidNavigatorClient.watch_video`.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         job = await self.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -279,10 +272,6 @@ class AsyncVidNavigatorClient:
     async def watch_file(self, file_id: str) -> models.FileScenesResponse:
         """Watch a file already uploaded: ``POST /watch/file`` (see the sync client for details)."""
         return await self._call(_core.watch_file(file_id))
-
-    async def analyze_file_scenes(self, file_id: str) -> models.FileScenesResponse:
-        """The name of :meth:`watch_file` before 3.3.0, kept so existing code keeps working."""
-        return await self.watch_file(file_id)
 
     async def retry_file_processing(self, file_id: str) -> Dict[str, Any]:
         return await self._call(_core.file_action("POST", f"/file/{file_id}/retry"))

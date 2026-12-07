@@ -25,7 +25,7 @@ import pytest
 
 from vidnavigator import (
     Job,
-    JobTimeoutError,
+    TaskTimeoutError,
     AuthenticationError,
     BadRequestError,
     NotFoundError,
@@ -627,7 +627,7 @@ def test_blocking_timeout_keeps_task_id_and_resumes(client):
     )
     try:
         handle.wait(timeout=0)
-    except JobTimeoutError as exc:
+    except TaskTimeoutError as exc:
         assert exc.task_id == handle.task_id
         resumed = exc.job
     else:  # finished before the first poll returned

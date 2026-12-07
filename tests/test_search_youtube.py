@@ -114,14 +114,6 @@ def test_search_youtube_with_analyze_sends_every_ai_parameter(client):
     }
 
 
-def test_search_videos_is_still_the_ai_search(client):
-    with patch.object(client, "_request", return_value=AI_RAW) as req:
-        with pytest.warns(DeprecationWarning):
-            resp = client.search_videos(query="evening news", start_year=2024)
-    assert isinstance(resp, VideoSearchResponse)
-    assert req.call_args.kwargs["json_body"] == {**AI_BODY, "start_year": 2024}
-
-
 def test_only_the_ai_search_returns_partial_results(client):
     with patch.object(client, "_request", side_effect=PaymentRequiredError(
             "Credits ran out", status_code=402, payload=partial_youtube_search())):

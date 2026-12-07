@@ -165,15 +165,6 @@ def test_watch_file_starts_the_analysis(client):
     assert resp.data.scenes_status == "processing" and resp.data.file_id == "f1"
 
 
-def test_analyze_file_scenes_is_an_alias_of_watch_file(client):
-    """The name before 3.3.0 still works, and calls POST /watch/file too."""
-    raw = {"status": "success", "data": {"file_id": "f1", "scenes_status": "completed", "message": "there"}}
-    with patch.object(client, "_request", return_value=raw) as req:
-        resp = client.analyze_file_scenes("f1")
-    req.assert_called_once_with("POST", "/watch/file", json_body={"file_id": "f1"})
-    assert isinstance(resp, FileScenesResponse) and resp.data.scenes_status == "completed"
-
-
 def test_get_file_carries_the_scenes_once_they_are_there(client):
     raw = {"status": "success", "data": {
         "file_info": {"id": "f1", "name": "clip.mp4", "status": "completed", "scenes_status": "completed"},
@@ -274,18 +265,16 @@ def test_async_client_has_the_same_methods():
             started = {"status": "success", "data": {"file_id": "f1", "scenes_status": "completed", "message": "there"}}
             with patch.object(client, "_request", return_value=started) as req:
                 scenes = await client.watch_file("f1")
-                aliased = await client.analyze_file_scenes("f1")
-            return extraction, sent, handle, submitted, scenes, aliased, req.call_args_list
+            return extraction, sent, handle, submitted, scenes, req.call_args_list
         finally:
             await client.aclose()
 
-    extraction, sent, handle, submitted, scenes, aliased, calls = asyncio.run(go())
+    extraction, sent, handle, submitted, scenes, calls = asyncio.run(go())
     assert extraction.frames_analyzed == 30 and sent["include_scenes"] is True
     assert isinstance(handle, AsyncJob) and handle.job_type == "extract_video"
     assert submitted == ("POST", "/extract/async")
-    assert scenes.data.scenes_status == "completed" and aliased.data.scenes_status == "completed"
-    # watch_file, then its alias: the same request both times.
-    assert [(c[0], c[1]) for c in calls] == [(("POST", "/watch/file"), {"json_body": {"file_id": "f1"}})] * 2
+    assert scenes.data.scenes_status == "completed"
+    assert [(c[0], c[1]) for c in calls] == [(("POST", "/watch/file"), {"json_body": {"file_id": "f1"}})]
 
 
 # ---------------------------------------------------------------------------

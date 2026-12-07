@@ -89,30 +89,13 @@ def test_submit_watch_video_all_params(client):
     }
 
 
-DETAIL_WARNING = "`detail` is no longer used by the API and is ignored"
-
-
-def test_detail_is_accepted_but_never_sent(client):
-    # 3.x callers that still pass `detail` keep working: a DeprecationWarning, nothing sent.
-    with patch.object(client, "_request", return_value=accepted("watch")) as req:
-        with pytest.warns(DeprecationWarning, match=DETAIL_WARNING) as record:
-            client.submit_watch_video(video_url="https://example.com/v", detail="high")
-    assert len(record) == 1
-    assert record[0].filename == __file__  # points at the caller's line
-    assert req.call_args[1]["json_body"] == {
-        "video_url": "https://example.com/v", "include_transcript": True, "transcript_text": False,
-    }
-
-    with patch.object(client, "_request", return_value=accepted("watch")) as req:
-        with pytest.warns(DeprecationWarning, match=DETAIL_WARNING):
-            client.watch.submit(video_url="https://example.com/v", detail="low")
-    assert "detail" not in req.call_args[1]["json_body"]
-
-
-def test_no_warning_without_detail(client, recwarn):
-    with patch.object(client, "_request", return_value=accepted("watch")):
-        client.submit_watch_video(video_url="https://example.com/v")
-    assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+def test_no_detail_parameter(client):
+    # Removed in 4.0.0: the API no longer used it.
+    with patch.object(client, "_request") as req:
+        for call in (client.submit_watch_video, client.watch_video, client.watch.submit, client.watch):
+            with pytest.raises(TypeError):
+                call(video_url="https://example.com/v", detail="high")
+    req.assert_not_called()
 
 
 def test_no_max_frames_parameter(client):
@@ -215,9 +198,7 @@ def test_watch_video_blocking(client, no_sleep):
         job("watch", "completed", result=WATCH_RESULT, usage=USAGE),
     ]
     with patch.object(client, "_request", side_effect=responses) as req:
-        with pytest.warns(DeprecationWarning, match=DETAIL_WARNING) as record:
-            resp = client.watch_video(video_url="https://example.com/v", detail="low", include_usage=True)
-    assert len(record) == 1  # one warning, not one per layer
+        resp = client.watch_video(video_url="https://example.com/v", include_usage=True)
     assert isinstance(resp, WatchResponse)
     assert resp.usage.total_credits == 0.0043
     calls = req.call_args_list
@@ -301,9 +282,8 @@ def test_async_submit_and_result(instant_sleep):
 
     async def go():
         async with make_async_client(api) as client:
-            with pytest.warns(DeprecationWarning, match=DETAIL_WARNING):
-                handle = await client.submit_watch_video(
-                    video_url="https://example.com/v", detail="high", webhook_url="https://h.example")
+            handle = await client.submit_watch_video(video_url="https://example.com/v",
+                                                     webhook_url="https://h.example")
             assert isinstance(handle, AsyncJob) and handle.job_type == "watch"
             assert client.watch.resume("t9").job_type == "watch"
             return await handle.result(include_usage=True)
@@ -312,7 +292,6 @@ def test_async_submit_and_result(instant_sleep):
     assert isinstance(resp, WatchResponse)
     assert resp.data.scenes[0].on_screen_text == "BREAKING NEWS"
     assert resp.usage.charge_for("watch_hour").credits == 0.0042
-    # `detail` is accepted (deprecated) but never sent.
     assert json.loads(api.requests[0].content) == {
         "video_url": "https://example.com/v", "include_transcript": True, "transcript_text": False,
         "webhook_url": "https://h.example",
@@ -333,20 +312,17 @@ def test_async_watch_video_blocking(instant_sleep):
     assert json.loads(api.requests[0].content)["include_transcript"] is False
 
 
-def test_async_watch_video_with_detail_warns_once_and_does_not_send_it(instant_sleep):
-    api = (Api()
-           .on("POST", "/v1/watch/async", (202, accepted("watch")))
-           .on("GET", "/v1/watch/task_1", job("watch", "completed", result=WATCH_RESULT)))
+def test_async_watch_has_no_detail_parameter(instant_sleep):
+    def api(request):
+        raise AssertionError("no request expected")
 
     async def go():
         async with make_async_client(api) as client:
-            with pytest.warns(DeprecationWarning, match=DETAIL_WARNING) as record:
-                await client.watch_video(video_url="https://example.com/v", detail="auto")
-            return record
+            for call in (client.submit_watch_video, client.watch_video, client.watch.submit):
+                with pytest.raises(TypeError):
+                    await call(video_url="https://example.com/v", detail="auto")
 
-    record = asyncio.run(go())
-    assert len(record) == 1
-    assert "detail" not in json.loads(api.requests[0].content)
+    asyncio.run(go())
 
 
 # ---------------------------------------------------------------------------

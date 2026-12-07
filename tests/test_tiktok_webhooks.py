@@ -131,6 +131,8 @@ def test_profile_failure_reads_error_object(client, no_sleep):
         failed = handle.wait(raise_on_failure=False)
     assert exc_info.value.error_code == "invalid_url"
     assert failed.data.webhook.status == "delivered"
+    # The API's deprecated `error_message` is no longer a field of the task (removed in 4.0.0).
+    assert not hasattr(failed.data, "error_message")
 
 
 def test_profile_failure_without_error_object_ignores_error_message(client, no_sleep):

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-import warnings
 from typing import Any, Dict, Iterator, List, Literal, Optional, Union, overload
 import requests
 
@@ -180,36 +179,6 @@ class VidNavigatorClient:
             include_usage=include_usage,
         ))
 
-    def get_youtube_transcript(
-        self,
-        *,
-        video_url: str,
-        language: Optional[str] = None,
-        metadata_only: bool = False,
-        fallback_to_metadata: bool = False,
-        transcript_text: bool = False,
-        include_usage: bool = False,
-    ) -> models.TranscriptResponse:
-        """Deprecated alias for :meth:`get_transcript`.
-
-        The API now exposes a single ``/transcript`` endpoint that auto-detects
-        YouTube URLs, so this simply forwards to :meth:`get_transcript`.
-        """
-        warnings.warn(
-            "get_youtube_transcript() is deprecated; use get_transcript() instead. "
-            "The API now has a single /transcript endpoint that auto-detects YouTube.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.get_transcript(
-            video_url=video_url,
-            language=language,
-            metadata_only=metadata_only,
-            fallback_to_metadata=fallback_to_metadata,
-            transcript_text=transcript_text,
-            include_usage=include_usage,
-        )
-
     def submit_transcribe_video(
         self,
         *,
@@ -269,7 +238,6 @@ class VidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         webhook_url: Optional[str] = None,
@@ -280,8 +248,6 @@ class VidNavigatorClient:
         :class:`~vidnavigator.models.WatchResponse`, or ``.status()`` to check
         on it. Same parameters as :meth:`watch_video`.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         return self._submit(_core.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -293,7 +259,6 @@ class VidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         include_usage: bool = False,
@@ -310,8 +275,6 @@ class VidNavigatorClient:
 
         Parameters
         ----------
-        detail:
-            Deprecated and ignored: the API no longer uses it.
         include_transcript:
             Set to False for the scenes only. With the default, a video without
             a transcript is not an error: ``.data.transcript`` is empty and
@@ -324,8 +287,6 @@ class VidNavigatorClient:
         Raises :class:`~vidnavigator.TaskTimeoutError` (carrying the
         ``task_id``) if the job is still running after *timeout* seconds.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         job = self.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -1171,37 +1132,6 @@ class VidNavigatorClient:
                 raise
             return partial
 
-    def search_videos(
-        self,
-        *,
-        query: str,
-        use_enhanced_search: bool = False,
-        start_year: Optional[int] = None,
-        end_year: Optional[int] = None,
-        focus: str = "relevance",
-        duration: Optional[int] = None,
-        max_results: Optional[int] = None,
-        include_usage: bool = False,
-    ) -> models.VideoSearchResponse:
-        """Deprecated alias for :meth:`search_youtube` with ``analyze=True``: the AI search."""
-        warnings.warn(
-            "search_videos() is deprecated; use search_youtube(analyze=True) instead. "
-            "The endpoint moved to /youtube/search.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.search_youtube(
-            query=query,
-            analyze=True,
-            use_enhanced_search=use_enhanced_search,
-            start_year=start_year,
-            end_year=end_year,
-            focus=focus,
-            duration=duration,
-            max_results=max_results,
-            include_usage=include_usage,
-        )
-
     def list_youtube_search(
         self,
         query: Optional[str] = None,
@@ -1464,10 +1394,6 @@ class VidNavigatorClient:
         :class:`~vidnavigator.BadRequestError` (``frames_not_available``).
         """
         return self._call(_core.watch_file(file_id))
-
-    def analyze_file_scenes(self, file_id: str) -> models.FileScenesResponse:
-        """The name of :meth:`watch_file` before 3.3.0, kept so existing code keeps working."""
-        return self.watch_file(file_id)
 
     def retry_file_processing(self, file_id: str) -> Dict[str, Any]:
         return self._call(_core.file_action("POST", f"/file/{file_id}/retry"))

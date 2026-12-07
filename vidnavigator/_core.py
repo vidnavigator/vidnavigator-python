@@ -195,11 +195,6 @@ def submit_transcribe_video(
 # Watch
 # ---------------------------------------------------------------------------
 
-# The watch methods still accept `detail` so 3.x callers keep working, but it is
-# never sent: the API no longer uses it.
-WATCH_DETAIL_DEPRECATION = "`detail` is no longer used by the API and is ignored"
-
-
 def submit_watch_video(
     *,
     video_url: str,

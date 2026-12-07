@@ -23,7 +23,7 @@ from vidnavigator import (  # noqa: E402
     AsyncVidNavigatorClient,
     AuthenticationError,
     BadRequestError,
-    JobTimeoutError,
+    TaskTimeoutError,
     NotFoundError,
     VidNavigatorError,
 )
@@ -154,7 +154,7 @@ def test_timeout_keeps_task_id_and_resumes():
         try:
             await handle.wait(timeout=0)
             resumed = client.resume_job("extract_video", handle.task_id)
-        except JobTimeoutError as exc:
+        except TaskTimeoutError as exc:
             assert exc.task_id == handle.task_id
             resumed = exc.job
         return await resumed.result(timeout=JOB_TIMEOUT)

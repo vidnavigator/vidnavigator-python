@@ -252,12 +252,13 @@ def test_a_job_that_runs_out_of_credits_raises_insufficient_credits_error():
     assert isinstance(exc, InsufficientCreditsError)
 
 
-def test_the_names_before_3_1_still_work():
+def test_the_names_before_3_1_are_removed():
     import vidnavigator
-    from vidnavigator.exceptions import JobTimeoutError, RateLimitExceeded, TaskTimeoutError
+    from vidnavigator import exceptions
 
-    assert RateLimitExceeded is RateLimitExceededError
-    assert JobTimeoutError is TaskTimeoutError
-    for name in ("InsufficientCreditsError", "RateLimitExceededError", "TaskTimeoutError",
-                 "RateLimitExceeded", "JobTimeoutError"):
+    for name in ("InsufficientCreditsError", "RateLimitExceededError", "TaskTimeoutError"):
         assert name in vidnavigator.__all__ and hasattr(vidnavigator, name)
+    # Removed in 4.0.0: RateLimitExceededError and TaskTimeoutError are the only names.
+    for name in ("RateLimitExceeded", "JobTimeoutError"):
+        assert name not in vidnavigator.__all__
+        assert not hasattr(vidnavigator, name) and not hasattr(exceptions, name)

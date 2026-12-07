@@ -90,13 +90,28 @@ def test_get_transcript_routes_to_transcript(client):
     assert args[1] == "/transcript"
 
 
-def test_get_youtube_transcript_is_deprecated_alias(client):
-    with patch.object(client, "_request", return_value=TRANSCRIPT_RAW) as req:
-        with pytest.warns(DeprecationWarning):
-            resp = client.get_youtube_transcript(video_url="https://youtube.com/watch?v=x")
-    assert isinstance(resp, TranscriptResponse)
-    args, _ = req.call_args
-    assert args[1] == "/transcript"
+def test_the_deprecated_names_are_removed_in_4_0():
+    import vidnavigator
+    from vidnavigator import AsyncVidNavigatorClient, models
+
+    removed = {
+        "get_youtube_transcript": "get_transcript",
+        "search_videos": "search_youtube",
+        "analyze_file_scenes": "watch_file",
+    }
+    for cls in (VidNavigatorClient, AsyncVidNavigatorClient):
+        for name, replacement in removed.items():
+            assert not hasattr(cls, name) and hasattr(cls, replacement), (cls, name)
+    for name in ("RateLimitExceeded", "JobTimeoutError"):
+        assert not hasattr(vidnavigator, name)
+    assert not hasattr(models, "ExtractionTokenUsage") and hasattr(models, "UsageBlock")
+    fields = getattr(models.UsageDetails, "model_fields", None) or models.UsageDetails.__fields__
+    for name in ("video_transcripts", "youtube_transcripts", "video_searches", "video_analyses",
+                 "video_scene_analyses", "video_uploads"):
+        assert name not in fields
+    for task in (models.TikTokProfileTask, models.TikTokSearchTask, models.TikTokLiveSearchTask):
+        task_fields = getattr(task, "model_fields", None) or task.__fields__
+        assert "error_message" not in task_fields and "error" in task_fields
 
 
 def test_transcript_text_returns_string(client):
@@ -318,18 +333,6 @@ def test_search_youtube_leaves_unset_filters_out(client):
     # The body of 3.x, with `analyze` sent explicitly.
     assert body == {"analyze": True, "query": "test", "use_enhanced_search": False, "focus": "relevance",
                     "include_usage": False}
-
-
-def test_search_videos_is_deprecated_alias(client):
-    with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW) as req:
-        with pytest.warns(DeprecationWarning, match=r"analyze=True"):
-            resp = client.search_videos(query="test")
-    assert isinstance(resp, VideoSearchResponse)
-    args, kw = req.call_args
-    assert args == ("POST", "/youtube/search")
-    # Still the AI search, as before 4.0.
-    assert kw["json_body"] == {"analyze": True, "query": "test", "use_enhanced_search": False,
-                               "focus": "relevance", "include_usage": False}
 
 
 def test_search_files_with_namespace_ids(client):
