@@ -1,6 +1,6 @@
 """VidNavigator Developer API Python client."""
 
-__version__ = "3.7.0"
+__version__ = "4.0.0"
 
 from .client import VidNavigatorClient
 from .async_client import AsyncVidNavigatorClient
@@ -13,7 +13,6 @@ from .exceptions import (
     InsufficientCreditsError,
     NotFoundError,
     RateLimitExceededError,
-    RateLimitExceeded,
     TooManyActiveJobsError,
     TooManyActiveSessionsError,
     LiveEndedError,
@@ -24,7 +23,6 @@ from .exceptions import (
     SystemOverloadError,
     ServerError,
     TaskTimeoutError,
-    JobTimeoutError,
     WebhookSignatureError,
 )
 from .webhooks import construct_webhook_event, verify_webhook_signature
@@ -41,7 +39,6 @@ __all__ = [
     "InsufficientCreditsError",
     "NotFoundError",
     "RateLimitExceededError",
-    "RateLimitExceeded",
     "TooManyActiveJobsError",
     "TooManyActiveSessionsError",
     "LiveEndedError",
@@ -52,7 +49,6 @@ __all__ = [
     "SystemOverloadError",
     "ServerError",
     "TaskTimeoutError",
-    "JobTimeoutError",
     "WebhookSignatureError",
     "construct_webhook_event",
     "verify_webhook_signature",

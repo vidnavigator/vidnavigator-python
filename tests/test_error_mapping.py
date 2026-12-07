@@ -189,7 +189,7 @@ def test_system_overload_keeps_structured_fields(client):
 def test_search_youtube_returns_partial_results_on_402(client):
     """Credits ran out mid-search: the videos analysed so far are returned, not raised."""
     with patch.object(client.session, "request", return_value=_mock_response(402, partial_youtube_search())):
-        resp = client.search_youtube(query="q", include_usage=True)
+        resp = client.search_youtube(query="q", analyze=True, include_usage=True)
     assert isinstance(resp, VideoSearchResponse)
     assert resp.status == "partial"
     assert resp.error_code == "insufficient_credits_video_search"
@@ -201,7 +201,7 @@ def test_search_youtube_402_error_still_raises(client):
     body = dict(YOUTUBE_SEARCH_NO_CREDITS)
     with patch.object(client.session, "request", return_value=_mock_response(402, body)):
         with pytest.raises(PaymentRequiredError) as exc_info:
-            client.search_youtube(query="q")
+            client.search_youtube(query="q", analyze=True)
     assert exc_info.value.payload == body
 
 
@@ -209,6 +209,13 @@ def test_partial_402_is_only_a_result_for_youtube_search(client):
     with patch.object(client.session, "request", return_value=_mock_response(402, partial_youtube_search())):
         with pytest.raises(PaymentRequiredError):
             client.search_files(query="q")
+
+
+def test_partial_402_is_only_a_result_for_the_ai_search(client):
+    """The search without AI analyses nothing: a 402 always raises."""
+    with patch.object(client.session, "request", return_value=_mock_response(402, partial_youtube_search())):
+        with pytest.raises(PaymentRequiredError):
+            client.search_youtube("q")
 
 
 def test_a_full_storage_raises_storage_quota_exceeded_which_is_a_payment_required_error():
@@ -245,12 +252,13 @@ def test_a_job_that_runs_out_of_credits_raises_insufficient_credits_error():
     assert isinstance(exc, InsufficientCreditsError)
 
 
-def test_the_names_before_3_1_still_work():
+def test_the_names_before_3_1_are_removed():
     import vidnavigator
-    from vidnavigator.exceptions import JobTimeoutError, RateLimitExceeded, TaskTimeoutError
+    from vidnavigator import exceptions
 
-    assert RateLimitExceeded is RateLimitExceededError
-    assert JobTimeoutError is TaskTimeoutError
-    for name in ("InsufficientCreditsError", "RateLimitExceededError", "TaskTimeoutError",
-                 "RateLimitExceeded", "JobTimeoutError"):
+    for name in ("InsufficientCreditsError", "RateLimitExceededError", "TaskTimeoutError"):
         assert name in vidnavigator.__all__ and hasattr(vidnavigator, name)
+    # Removed in 4.0.0: RateLimitExceededError and TaskTimeoutError are the only names.
+    for name in ("RateLimitExceeded", "JobTimeoutError"):
+        assert name not in vidnavigator.__all__
+        assert not hasattr(vidnavigator, name) and not hasattr(exceptions, name)

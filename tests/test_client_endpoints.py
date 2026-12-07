@@ -90,13 +90,28 @@ def test_get_transcript_routes_to_transcript(client):
     assert args[1] == "/transcript"
 
 
-def test_get_youtube_transcript_is_deprecated_alias(client):
-    with patch.object(client, "_request", return_value=TRANSCRIPT_RAW) as req:
-        with pytest.warns(DeprecationWarning):
-            resp = client.get_youtube_transcript(video_url="https://youtube.com/watch?v=x")
-    assert isinstance(resp, TranscriptResponse)
-    args, _ = req.call_args
-    assert args[1] == "/transcript"
+def test_the_deprecated_names_are_removed_in_4_0():
+    import vidnavigator
+    from vidnavigator import AsyncVidNavigatorClient, models
+
+    removed = {
+        "get_youtube_transcript": "get_transcript",
+        "search_videos": "search_youtube",
+        "analyze_file_scenes": "watch_file",
+    }
+    for cls in (VidNavigatorClient, AsyncVidNavigatorClient):
+        for name, replacement in removed.items():
+            assert not hasattr(cls, name) and hasattr(cls, replacement), (cls, name)
+    for name in ("RateLimitExceeded", "JobTimeoutError"):
+        assert not hasattr(vidnavigator, name)
+    assert not hasattr(models, "ExtractionTokenUsage") and hasattr(models, "UsageBlock")
+    fields = getattr(models.UsageDetails, "model_fields", None) or models.UsageDetails.__fields__
+    for name in ("video_transcripts", "youtube_transcripts", "video_searches", "video_analyses",
+                 "video_scene_analyses", "video_uploads"):
+        assert name not in fields
+    for task in (models.TikTokProfileTask, models.TikTokSearchTask, models.TikTokLiveSearchTask):
+        task_fields = getattr(task, "model_fields", None) or task.__fields__
+        assert "error_message" not in task_fields and "error" in task_fields
 
 
 def test_transcript_text_returns_string(client):
@@ -268,6 +283,7 @@ def test_search_youtube(client):
     with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW) as req:
         resp = client.search_youtube(
             query="test",
+            analyze=True,
             start_year=2020,
             focus="popularity",
             max_results=3,
@@ -278,6 +294,7 @@ def test_search_youtube(client):
     args, kw = req.call_args
     assert args == ("POST", "/youtube/search")
     body = kw["json_body"]
+    assert body["analyze"] is True
     assert body["focus"] == "popularity"
     assert body["max_results"] == 3
     assert body["include_usage"] is True
@@ -291,6 +308,7 @@ def test_search_youtube_sends_every_filter(client):
     with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW) as req:
         client.search_youtube(
             query="test",
+            analyze=True,
             focus="recency",
             start_year=2024,
             end_year=2025,
@@ -306,21 +324,15 @@ def test_search_youtube_sends_every_filter(client):
 def test_search_youtube_leaves_unset_filters_out(client):
     """Without filters, only the defaults are sent: no empty year or duration."""
     with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW) as req:
-        client.search_youtube(query="test")
+        client.search_youtube(query="test", analyze=True)
     body = req.call_args.kwargs["json_body"]
     assert body["focus"] == "relevance"
     assert body["use_enhanced_search"] is False      # the API's default, slower search only on request
     for name in ("start_year", "end_year", "duration", "max_results"):
         assert name not in body
-
-
-def test_search_videos_is_deprecated_alias(client):
-    with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW) as req:
-        with pytest.warns(DeprecationWarning):
-            resp = client.search_videos(query="test")
-    assert isinstance(resp, VideoSearchResponse)
-    args, _ = req.call_args
-    assert args == ("POST", "/youtube/search")
+    # The body of 3.x, with `analyze` sent explicitly.
+    assert body == {"analyze": True, "query": "test", "use_enhanced_search": False, "focus": "relevance",
+                    "include_usage": False}
 
 
 def test_search_files_with_namespace_ids(client):
@@ -499,10 +511,10 @@ def test_usage_block_credits_remaining_after(client):
     raw = copy.deepcopy(SEARCH_VIDEO_RAW)
     raw["usage"]["credits_remaining_after"] = 497.5
     with patch.object(client, "_request", return_value=raw):
-        resp = client.search_youtube(query="test", include_usage=True)
+        resp = client.search_youtube(query="test", analyze=True, include_usage=True)
     assert resp.usage.credits_remaining_after == 497.5
     with patch.object(client, "_request", return_value=SEARCH_VIDEO_RAW):
-        resp = client.search_youtube(query="test", include_usage=True)
+        resp = client.search_youtube(query="test", analyze=True, include_usage=True)
     assert resp.usage.credits_remaining_after is None
 
 

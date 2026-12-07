@@ -6,8 +6,7 @@ Requires the ``async`` extra: ``pip install "vidnavigator[async]"``.
 from __future__ import annotations
 
 import asyncio
-import warnings
-from typing import Any, AsyncIterator, Dict, List, Optional, Union
+from typing import Any, AsyncIterator, Dict, List, Literal, Optional, Union, overload
 
 try:  # httpx is an optional dependency
     import httpx
@@ -201,17 +200,14 @@ class AsyncVidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start watching a video and return the job's handle immediately.
 
-        *detail* is deprecated and ignored: the API no longer uses it.
+        See :meth:`VidNavigatorClient.submit_watch_video`.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         return await self._submit(_core.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -223,7 +219,6 @@ class AsyncVidNavigatorClient:
         self,
         *,
         video_url: str,
-        detail: Optional[str] = None,
         include_transcript: bool = True,
         transcript_text: bool = False,
         include_usage: bool = False,
@@ -234,8 +229,6 @@ class AsyncVidNavigatorClient:
 
         See :meth:`VidNavigatorClient.watch_video`.
         """
-        if detail is not None:
-            warnings.warn(_core.WATCH_DETAIL_DEPRECATION, DeprecationWarning, stacklevel=2)
         job = await self.submit_watch_video(
             video_url=video_url,
             include_transcript=include_transcript,
@@ -279,10 +272,6 @@ class AsyncVidNavigatorClient:
     async def watch_file(self, file_id: str) -> models.FileScenesResponse:
         """Watch a file already uploaded: ``POST /watch/file`` (see the sync client for details)."""
         return await self._call(_core.watch_file(file_id))
-
-    async def analyze_file_scenes(self, file_id: str) -> models.FileScenesResponse:
-        """The name of :meth:`watch_file` before 3.3.0, kept so existing code keeps working."""
-        return await self.watch_file(file_id)
 
     async def retry_file_processing(self, file_id: str) -> Dict[str, Any]:
         return await self._call(_core.file_action("POST", f"/file/{file_id}/retry"))
@@ -711,39 +700,113 @@ class AsyncVidNavigatorClient:
                 await asyncio.sleep(poll_interval)
 
     # Search -----------------------------------------------------------------------
+    @overload
     async def search_youtube(
         self,
+        query: Optional[str] = None,
         *,
+        analyze: Literal[False] = False,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        include_usage: bool = False,
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> models.YouTubeSearchListResponse: ...
+
+    @overload
+    async def search_youtube(
+        self,
         query: str,
+        *,
+        analyze: Literal[True],
+        max_results: Optional[int] = None,
+        focus: str = "relevance",
+        include_usage: bool = False,
         use_enhanced_search: bool = False,
         start_year: Optional[int] = None,
         end_year: Optional[int] = None,
-        focus: str = "relevance",
         duration: Optional[int] = None,
-        max_results: Optional[int] = None,
-        include_usage: bool = False,
-    ) -> models.VideoSearchResponse:
-        """Search YouTube for videos with AI analysis and ranking.
+    ) -> models.VideoSearchResponse: ...
 
-        ``focus`` is ``"relevance"`` (default), ``"recency"``, ``"popularity"``
-        or ``"brevity"``; ``duration`` is a maximum length in seconds. When
-        credits run out mid-search, the videos analysed so far are returned
-        with ``status == "partial"``. See :meth:`VidNavigatorClient.search_youtube`.
+    @overload
+    async def search_youtube(
+        self,
+        query: Optional[str] = None,
+        *,
+        analyze: bool,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        include_usage: bool = False,
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        use_enhanced_search: Optional[bool] = None,
+        start_year: Optional[int] = None,
+        end_year: Optional[int] = None,
+        duration: Optional[int] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]: ...
+
+    async def search_youtube(
+        self,
+        query: Optional[str] = None,
+        *,
+        analyze: bool = False,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        include_usage: bool = False,
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        use_enhanced_search: Optional[bool] = None,
+        start_year: Optional[int] = None,
+        end_year: Optional[int] = None,
+        duration: Optional[int] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]:
+        """Search YouTube: its own results by default, or ranked by an AI analysis with ``analyze=True``.
+
+        Without ``analyze``, YouTube's own results, as :meth:`list_youtube_search`
+        returns them. With ``analyze=True``, the AI search; when credits run
+        out mid-search, the videos analysed so far are returned with
+        ``status == "partial"``. A parameter of the other mode raises
+        ``ValueError`` before anything is sent. See
+        :meth:`VidNavigatorClient.search_youtube`.
         """
-        req = _core.search_youtube(
+        req = _core.youtube_search(
             query=query,
+            analyze=analyze,
+            max_results=max_results,
+            focus=focus,
+            include_usage=include_usage,
+            upload_date=upload_date,
+            include_shorts=include_shorts,
+            type=type,
+            length=length,
+            features=features,
+            country=country,
+            cursor=cursor,
             use_enhanced_search=use_enhanced_search,
             start_year=start_year,
             end_year=end_year,
-            focus=focus,
             duration=duration,
-            max_results=max_results,
-            include_usage=include_usage,
         )
         try:
             return await self._call(req)
         except PaymentRequiredError as exc:
-            partial = _core.partial_youtube_search(exc)
+            # Only the AI search returns the videos analysed before credits ran out.
+            partial = _core.partial_youtube_search(exc) if analyze else None
             if partial is None:
                 raise
             return partial
@@ -765,7 +828,8 @@ class AsyncVidNavigatorClient:
     ) -> models.YouTubeSearchListResponse:
         """List YouTube's own search results, without AI, one page per call.
 
-        Pass ``data.next_cursor`` back as *cursor* for the next results. See
+        The same call as :meth:`search_youtube` without ``analyze``. Pass
+        ``data.next_cursor`` back as *cursor* for the next results. See
         :meth:`VidNavigatorClient.list_youtube_search`.
         """
         return await self._call(_core.list_youtube_search(

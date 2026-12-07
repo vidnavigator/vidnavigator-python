@@ -51,10 +51,6 @@ class RateLimitExceededError(VidNavigatorError):
     """Raised on HTTP 429: too many requests (``rate_limit_exceeded``). Wait ``Retry-After`` seconds."""
 
 
-#: The name of :class:`RateLimitExceededError` before 3.1.0, kept so existing code keeps working.
-RateLimitExceeded = RateLimitExceededError
-
-
 class TooManyActiveJobsError(RateLimitExceededError):
     """Raised when a job submit is rejected (HTTP 429) because too many jobs are already running.
 
@@ -149,10 +145,6 @@ class TaskTimeoutError(VidNavigatorError):
         super().__init__(message)
         self.task_id = task_id
         self.job = job
-
-
-#: The name of :class:`TaskTimeoutError` before 3.1.0, kept so existing code keeps working.
-JobTimeoutError = TaskTimeoutError
 
 
 class WebhookSignatureError(VidNavigatorError):

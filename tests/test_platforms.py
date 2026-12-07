@@ -142,6 +142,6 @@ def test_tweet_statement_from_url(client):
 
 
 def test_search_youtube_ai_tools(client):
-    resp = client.search_youtube(query="ai tools", max_results=2)
+    resp = client.search_youtube(query="ai tools", analyze=True, max_results=2)
     assert resp.data.results
     assert resp.data.results[0].url

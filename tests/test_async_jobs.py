@@ -7,11 +7,11 @@ import requests
 
 from vidnavigator import (
     Job,
-    JobTimeoutError,
     BadRequestError,
     PaymentRequiredError,
-    RateLimitExceeded,
+    RateLimitExceededError,
     ServerError,
+    TaskTimeoutError,
     TooManyActiveJobsError,
     VidNavigatorClient,
     VidNavigatorError,
@@ -248,7 +248,7 @@ def test_submit_429_raises_too_many_active_jobs(client):
     with patch.object(client.session, "request", return_value=_http_error(429, body)):
         with pytest.raises(TooManyActiveJobsError) as exc_info:
             client.submit_extract_video_data(video_url="https://example.com/v", schema=SCHEMA)
-    assert isinstance(exc_info.value, RateLimitExceeded)
+    assert isinstance(exc_info.value, RateLimitExceededError)
     assert exc_info.value.status_code == 429
 
 
@@ -458,7 +458,7 @@ def test_poll_interval_is_configurable(client, clock):
 def test_timeout_error_carries_task_id_and_resumable_handle(client, clock):
     with patch.object(client, "_request", side_effect=[accepted("transcribe", task_id="t-42")] +
                       [job("transcribe", "processing", task_id="t-42")] * 50):
-        with pytest.raises(JobTimeoutError) as exc_info:
+        with pytest.raises(TaskTimeoutError) as exc_info:
             client.transcribe_video(video_url="https://example.com/v", timeout=12)
     exc = exc_info.value
     assert exc.task_id == "t-42"

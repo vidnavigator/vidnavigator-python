@@ -25,7 +25,7 @@ import pytest
 
 from vidnavigator import (
     Job,
-    JobTimeoutError,
+    TaskTimeoutError,
     AuthenticationError,
     BadRequestError,
     NotFoundError,
@@ -138,7 +138,7 @@ def test_extract_video_data_from_what_to_extract_alone(client):
 # -- Search ----------------------------------------------------------------
 
 def test_search_youtube(client):
-    resp = client.search_youtube(query="never gonna give you up", max_results=2)
+    resp = client.search_youtube(query="never gonna give you up", analyze=True, max_results=2)
     assert resp.status == "success"
     assert isinstance(resp.data.results, list)
     assert len(resp.data.results) > 0
@@ -156,6 +156,7 @@ def test_search_youtube_duration_and_years(client):
     """`duration` is a maximum length and the years bound the publication date."""
     resp = client.search_youtube(
         query="how transformers work",
+        analyze=True,
         use_enhanced_search=False,
         duration=300,
         start_year=2021,
@@ -174,6 +175,7 @@ def test_search_youtube_recency(client):
     """`focus="recency"` returns recent videos: published this year or the last."""
     resp = client.search_youtube(
         query="how transformers work",
+        analyze=True,
         use_enhanced_search=False,
         focus="recency",
         max_results=4,
@@ -625,7 +627,7 @@ def test_blocking_timeout_keeps_task_id_and_resumes(client):
     )
     try:
         handle.wait(timeout=0)
-    except JobTimeoutError as exc:
+    except TaskTimeoutError as exc:
         assert exc.task_id == handle.task_id
         resumed = exc.job
     else:  # finished before the first poll returned

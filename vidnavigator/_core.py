@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/3.7.0"
+USER_AGENT = "vidnavigator-python/4.0.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -194,11 +194,6 @@ def submit_transcribe_video(
 # ---------------------------------------------------------------------------
 # Watch
 # ---------------------------------------------------------------------------
-
-# The watch methods still accept `detail` so 3.x callers keep working, but it is
-# never sent: the API no longer uses it.
-WATCH_DETAIL_DEPRECATION = "`detail` is no longer used by the API and is ignored"
-
 
 def submit_watch_video(
     *,
@@ -790,8 +785,9 @@ def search_youtube(
     max_results: Optional[int] = None,
     include_usage: bool = False,
 ) -> Request:
+    """``/youtube/search`` with ``analyze: true``: the AI search. ``analyze`` is always sent."""
     payload = _with_optional(
-        {"query": query, "use_enhanced_search": use_enhanced_search, "focus": focus,
+        {"analyze": True, "query": query, "use_enhanced_search": use_enhanced_search, "focus": focus,
          "include_usage": include_usage},
         start_year=start_year,
         end_year=end_year,
@@ -864,6 +860,81 @@ def list_youtube_search(
         cursor=cursor,
     )
     return _youtube_list("/youtube/search", payload, include_usage, models.YouTubeSearchListResponse)
+
+
+# The parameters of `search_youtube` that only one of its two modes takes.
+YOUTUBE_SEARCH_AI_ONLY = ("use_enhanced_search", "start_year", "end_year", "duration")
+YOUTUBE_SEARCH_LIST_ONLY = ("upload_date", "include_shorts", "type", "length", "features", "country", "cursor")
+# `focus` is in both modes, but these values only in the AI search.
+YOUTUBE_SEARCH_AI_ONLY_FOCUS = ("recency", "brevity")
+
+
+def _refuse_other_mode(given: Dict[str, Any], names: Tuple[str, ...], mode: str) -> None:
+    other = [name for name in names if given[name] is not None]
+    if other:
+        raise ValueError(f"{', '.join(other)} {'needs' if len(other) == 1 else 'need'} {mode}")
+
+
+def youtube_search(
+    *,
+    query: Optional[str] = None,
+    analyze: bool = False,
+    max_results: Optional[int] = None,
+    focus: Optional[str] = None,
+    include_usage: bool = False,
+    upload_date: Optional[str] = None,
+    include_shorts: Optional[bool] = None,
+    type: Optional[str] = None,
+    length: Optional[str] = None,
+    features: Optional[List[str]] = None,
+    country: Optional[str] = None,
+    cursor: Optional[str] = None,
+    use_enhanced_search: Optional[bool] = None,
+    start_year: Optional[int] = None,
+    end_year: Optional[int] = None,
+    duration: Optional[int] = None,
+) -> Request:
+    """The request of ``search_youtube``, without AI by default, the AI search with ``analyze=True``.
+
+    Without AI it is :func:`list_youtube_search`'s request; with AI, :func:`search_youtube`'s.
+    A parameter of the other mode raises ``ValueError`` before anything is sent.
+    """
+    given = {
+        "upload_date": upload_date, "include_shorts": include_shorts, "type": type, "length": length,
+        "features": features, "country": country, "cursor": cursor,
+        "use_enhanced_search": use_enhanced_search, "start_year": start_year, "end_year": end_year,
+        "duration": duration,
+    }
+    if analyze:
+        _refuse_other_mode(given, YOUTUBE_SEARCH_LIST_ONLY, "analyze=False (the search without AI)")
+        if not query:
+            raise ValueError("Pass query: the AI search (analyze=True) needs one")
+        return search_youtube(
+            query=query,
+            use_enhanced_search=bool(use_enhanced_search),
+            start_year=start_year,
+            end_year=end_year,
+            focus="relevance" if focus is None else focus,
+            duration=duration,
+            max_results=max_results,
+            include_usage=include_usage,
+        )
+    _refuse_other_mode(given, YOUTUBE_SEARCH_AI_ONLY, "analyze=True (the AI search)")
+    if focus in YOUTUBE_SEARCH_AI_ONLY_FOCUS:
+        raise ValueError(f'focus="{focus}" needs analyze=True (the AI search)')
+    return list_youtube_search(
+        query=query,
+        max_results=max_results,
+        upload_date=upload_date,
+        focus=focus,
+        include_shorts=include_shorts,
+        type=type,
+        length=length,
+        features=features,
+        country=country,
+        cursor=cursor,
+        include_usage=include_usage,
+    )
 
 
 def list_youtube_live(

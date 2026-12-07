@@ -330,10 +330,6 @@ class UsageBlock(BaseModel):
         return None
 
 
-# Backwards-compatible alias (pre-1.0.5 name).
-ExtractionTokenUsage = UsageBlock
-
-
 # ---------------------------------------------------------------------------
 # YouTube lists, without AI (/youtube/search with analyze=false, /youtube/live/search, /youtube/channel)
 # ---------------------------------------------------------------------------
@@ -459,7 +455,7 @@ class _TaskStatusMixin:
         """Raise the SDK exception matching the failure when ``task_status == "failed"``.
 
         The exception is built from the ``error`` object (``error``, ``message``,
-        ``http_status``), never from the deprecated ``error_message`` field.
+        ``http_status``).
         """
         if not self.is_failed:
             return
@@ -571,8 +567,6 @@ class TikTokProfileTask(_TaskStatusMixin, BaseModel):
     videos: Optional[List[TikTokVideo]] = None
     pagination: Optional[TikTokProfilePagination] = None
     download_url: Optional[str] = Field(None, alias="download_url")
-    # Deprecated by the API in favour of ``error``; kept for existing integrations.
-    error_message: Optional[str] = Field(None, alias="error_message")
     created_at: Optional[str] = Field(None, alias="created_at")
     completed_at: Optional[str] = Field(None, alias="completed_at")
     expires_at: Optional[str] = Field(None, alias="expires_at")
@@ -684,8 +678,6 @@ class TikTokSearchTask(_TaskStatusMixin, BaseModel):
     results: Optional[List[TikTokSearchResult]] = None
     pagination: Optional[TikTokProfilePagination] = None
     download_url: Optional[str] = Field(None, alias="download_url")
-    # Deprecated by the API in favour of ``error``; kept for existing integrations.
-    error_message: Optional[str] = Field(None, alias="error_message")
     created_at: Optional[str] = Field(None, alias="created_at")
     completed_at: Optional[str] = Field(None, alias="completed_at")
     expires_at: Optional[str] = Field(None, alias="expires_at")
@@ -867,8 +859,6 @@ class TikTokLiveSearchTask(_TaskStatusMixin, BaseModel):
     results: Optional[List[TikTokLiveRoom]] = None
     pagination: Optional[TikTokProfilePagination] = None
     download_url: Optional[str] = Field(None, alias="download_url")
-    # Deprecated by the API in favour of ``error``; kept for existing integrations.
-    error_message: Optional[str] = Field(None, alias="error_message")
     created_at: Optional[str] = Field(None, alias="created_at")
     completed_at: Optional[str] = Field(None, alias="completed_at")
     expires_at: Optional[str] = Field(None, alias="expires_at")
@@ -1096,7 +1086,9 @@ class VideoSearchData(BaseModel):
 
 
 class VideoSearchResponse(BaseModel):
-    """``status`` is ``"partial"`` when credits ran out mid-search: ``data`` then holds the
+    """The AI search (``search_youtube(..., analyze=True)``).
+
+    ``status`` is ``"partial"`` when credits ran out mid-search: ``data`` then holds the
     videos analysed so far and ``error_code`` is ``"insufficient_credits_video_search"``."""
 
     status: str
@@ -1115,7 +1107,8 @@ class YouTubeSearchListData(BaseModel):
 
 
 class YouTubeSearchListResponse(BaseModel):
-    """YouTube's own search results, without AI (``list_youtube_search``), or the broadcasts live now (``list_youtube_live``)."""
+    """YouTube's own search results, without AI (``search_youtube`` without ``analyze``, ``list_youtube_search``),
+    or the broadcasts live now (``list_youtube_live``)."""
 
     status: str
     data: YouTubeSearchListData
@@ -1632,13 +1625,6 @@ class UsageDetails(BaseModel):
     scene_analysis_hour: Optional[ActivityCount] = None
     # Hours of TikTok LIVE transcribed in real time (unit "hours").
     live_transcription_hour: Optional[ActivityCount] = None
-    # Deprecated: legacy counters the API no longer sends; kept so older code still runs.
-    video_transcripts: Optional[ActivityCount] = None
-    youtube_transcripts: Optional[ActivityCount] = None
-    video_searches: Optional[ActivityCount] = None
-    video_analyses: Optional[ActivityCount] = None
-    video_scene_analyses: Optional[ActivityCount] = None
-    video_uploads: Optional[ActivityCount] = None
 
 
 class UsageData(BaseModel):

@@ -13,10 +13,10 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis](#search-youtube)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis (`analyze=True`)](#search-youtube)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
-- **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
+- **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
 
 ---
 
@@ -139,8 +139,8 @@ for scene in resp.data.scenes:
 | Find TikTok LIVE rooms broadcasting now, with their stream URLs | `search_tiktok_live` | when the job finishes |
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
-| Find YouTube videos about a topic | `search_youtube` | immediately |
-| List YouTube's own search results, without AI, page by page | `list_youtube_search` | immediately |
+| Search YouTube: its own results, without AI, page by page | `search_youtube` | immediately |
+| Find YouTube videos about a topic, ranked by an AI analysis of their transcripts | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
@@ -190,8 +190,6 @@ print(resp.data.transcript)
 | `metadata_only` | `bool` | Return only video metadata, no transcript |
 | `fallback_to_metadata` | `bool` | Return metadata with an empty transcript instead of raising `NotFoundError` when no captions exist |
 | `include_usage` | `bool` | Attach a per-call `usage` block (see [Per-call usage](#per-call-usage)) |
-
-> `get_youtube_transcript` still works as a deprecated alias for `get_transcript`.
 
 ### Speech-to-text
 
@@ -929,7 +927,7 @@ client = AsyncVidNavigatorClient(
 )
 ```
 
-Close the client with `await client.aclose()`, or use `async with`. A client you pass as `http_client` is not closed for you. The [webhook helpers](#webhooks) are plain functions and work unchanged in async code. The deprecated sync aliases `get_youtube_transcript` and `search_videos` are not available on the async client.
+Close the client with `await client.aclose()`, or use `async with`. A client you pass as `http_client` is not closed for you. The [webhook helpers](#webhooks) are plain functions and work unchanged in async code.
 
 ---
 
@@ -1009,37 +1007,40 @@ Delivery is at-least-once and best effort: up to 5 attempts over about 13 minute
 
 ## YouTube Lists
 
-`list_youtube_search`, `list_youtube_live` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, the broadcasts live now, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+`search_youtube`, `list_youtube_live` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, the broadcasts live now, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+
+`list_youtube_search` is the same call as `search_youtube` without `analyze`, with the same parameters. For videos ranked by an AI analysis of their transcripts, pass `analyze=True`: see [Search YouTube](#search-youtube).
 
 ### Search results
 
 ```python
-page = client.list_youtube_search("electric cars", upload_date="week", max_results=50)
+page = client.search_youtube("electric cars", upload_date="week", max_results=50)
 
 for video in page.data.results:
     print(video.title, video.duration, video.views, video.published_text, video.channel, video.url)
 
 # The next results: the query and the filters travel in the cursor.
 if page.data.next_cursor:
-    page = client.list_youtube_search(cursor=page.data.next_cursor)
+    page = client.search_youtube(cursor=page.data.next_cursor)
 ```
 
 Shorts only, or long videos in HD with subtitles:
 
 ```python
-shorts = client.list_youtube_search("street food", type="shorts")
-talks = client.list_youtube_search("machine learning lecture", length="long", features=["hd", "subtitles"])
+shorts = client.search_youtube("street food", type="shorts")
+talks = client.search_youtube("machine learning lecture", length="long", features=["hd", "subtitles"])
 ```
 
 The results YouTube shows in another country (YouTube ranks its results for each country):
 
 ```python
-page = client.list_youtube_search("election results", country="ca", upload_date="today")
+page = client.search_youtube("election results", country="ca", upload_date="today")
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | `query` | `str` | What to search for. Required, except with `cursor` |
+| `analyze` | `bool` | `False` (default): YouTube's own results. `True`: the [AI search](#search-youtube), which takes other parameters |
 | `max_results` | `int` | From 1 to 100 (default 20) |
 | `upload_date` | `str` | `"hour"`, `"today"`, `"week"`, `"month"` or `"year"` |
 | `focus` | `str` | `"relevance"` (default, YouTube's order) or `"popularity"` (most viewed first) |
@@ -1051,7 +1052,7 @@ page = client.list_youtube_search("election results", country="ca", upload_date=
 | `cursor` | `str` | `data.next_cursor` of the previous call |
 | `include_usage` | `bool` | Attach a per-call `usage` block to the response |
 
-A video can occasionally appear again on a later page. For videos ranked by an AI analysis of their transcripts, use [`search_youtube`](#search-youtube).
+A video can occasionally appear again on a later page.
 
 ### Live broadcasts
 
@@ -1077,7 +1078,7 @@ if page.data.next_cursor:
 | `cursor` | `str` | `data.next_cursor` of the previous call; the query and the filters travel in it |
 | `include_usage` | `bool` | Attach a per-call `usage` block to the response |
 
-The response is the same as `list_youtube_search`'s (`YouTubeSearchListResponse`). A live broadcast has no `duration` and no `published_text`.
+The response is the same as `search_youtube`'s without AI (`YouTubeSearchListResponse`). A live broadcast has no `duration` and no `published_text`.
 
 ### Channel videos
 
@@ -1109,9 +1110,9 @@ Only the channel's Videos tab is listed: not its Shorts, nor the recordings of i
 
 `YouTubeChannel` (`data.channel`): `id`, `title`, `handle`, `url`, `thumbnail` (the avatar), `subscriber_count` and `video_count`, rounded as YouTube displays them.
 
-A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from another of these methods or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent.
+A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from another of these methods or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent, as does a parameter of the AI search (`start_year`, `end_year`, `duration`, `use_enhanced_search`, `focus="recency"` or `"brevity"`) given to `search_youtube` without `analyze=True`.
 
-A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. All three methods are on the [async client](#async-client) too: `await client.list_youtube_search(...)`.
+A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. These methods are on the [async client](#async-client) too: `await client.search_youtube(...)`.
 
 ---
 
@@ -1359,11 +1360,12 @@ How long sessions and sentences are kept, the limits and the prices: see the [do
 
 ### Search YouTube
 
-Search across all of YouTube. This runs a standard YouTube search, then ranks the results with AI analysis of their transcripts. For YouTube's own results as YouTube lists them, without AI and page by page, use [`list_youtube_search`](#youtube-lists).
+Search across all of YouTube with `analyze=True`: a standard YouTube search, whose results are then ranked by an AI analysis of their transcripts. Without `analyze`, `search_youtube` returns YouTube's own results as YouTube lists them, without AI and page by page: see [YouTube lists](#youtube-lists).
 
 ```python
 results = client.search_youtube(
     query="how to train a neural network from scratch",
+    analyze=True,
     start_year=2023,
     max_results=5,
 )
@@ -1379,6 +1381,7 @@ for r in results.data.results:
 | Parameter | Type | Description |
 |---|---|---|
 | `query` | `str` | Natural-language search query |
+| `analyze` | `bool` | `True` for this search. Without it, the [search without AI](#youtube-lists) |
 | `use_enhanced_search` | `bool` | AI-enhanced query, slower (default: `False`, as the API) |
 | `start_year` / `end_year` | `int` | Only videos published in or after `start_year`, and in or before `end_year` |
 | `focus` | `str` | What comes first among the matching videos: `"relevance"` (default, the best matches), `"recency"` (the most recent), `"popularity"` (the most viewed) or `"brevity"` (the shortest) |
@@ -1391,6 +1394,7 @@ The filters combine. For example, the most recent videos of five minutes at most
 ```python
 results = client.search_youtube(
     query="how to train a neural network from scratch",
+    analyze=True,
     focus="recency",
     duration=300,
     start_year=2025,
@@ -1398,15 +1402,15 @@ results = client.search_youtube(
 )
 ```
 
-If your credits run out during the analysis, `search_youtube` returns the videos analysed so far instead of raising: `results.status` is then `"partial"` and `results.error_code` is `"insufficient_credits_video_search"`. A search that cannot start for lack of credits raises `PaymentRequiredError`.
+A parameter of the search without AI (`upload_date`, `include_shorts`, `type`, `length`, `features`, `country`, `cursor`) raises `ValueError` with `analyze=True`, before anything is sent.
+
+If your credits run out during the analysis, `search_youtube(..., analyze=True)` returns the videos analysed so far instead of raising: `results.status` is then `"partial"` and `results.error_code` is `"insufficient_credits_video_search"`. A search that cannot start for lack of credits raises `PaymentRequiredError`.
 
 ```python
-results = client.search_youtube(query="how to train a neural network from scratch")
+results = client.search_youtube(query="how to train a neural network from scratch", analyze=True)
 if results.status == "partial":
     print(f"Credits ran out: {len(results.data.results)} videos analysed")
 ```
-
-> `search_videos` still works as a deprecated alias for `search_youtube`.
 
 ### Search your uploaded files
 
@@ -1565,7 +1569,7 @@ if usage:
     for charge in usage.charges or []:
         print(f"  {charge.service_type}: {charge.quantity} unit(s), {charge.credits} credits")
 
-    # LLM token tally (extract / YouTube search / tweet analysis)
+    # LLM token tally (extract / YouTube search with analyze=True / tweet analysis)
     tokens = usage.analysis_tokens
     if tokens:
         print(f"  LLM tokens: {tokens.total_tokens}")
@@ -1636,13 +1640,13 @@ except VidNavigatorError as exc:
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A [LIVE transcription](#tiktok-live-transcription) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
-| `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting). Named `RateLimitExceeded` before 3.1.0, a name that still works |
+| `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVE rooms at once as it may (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
 | `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) |
-| `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id`. Named `JobTimeoutError` before 3.1.0, a name that still works |
+| `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
 
@@ -1689,6 +1693,42 @@ One client can be reused for any number of calls. If you use threads, create one
 
 ---
 
+## What's new in 4.0.0
+
+- **Breaking: `search_youtube` searches without AI by default.** It returns YouTube's own results, page by page, as a `YouTubeSearchListResponse`: the same call as `list_youtube_search`, with the same parameters (`upload_date`, `type`, `length`, `features`, `country`, `cursor`...). See [YouTube lists](#youtube-lists).
+- **The AI search is `search_youtube(..., analyze=True)`**, with the parameters and the `VideoSearchResponse` of `search_youtube` in 3.x, partial results included. See [Search YouTube](#search-youtube).
+- **A parameter of the other mode raises `ValueError`** before anything is sent, naming the mode it needs: `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus="recency"` or `"brevity"` need `analyze=True`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` need the search without AI.
+- **Typed for each mode:** type checkers know that `analyze=True` returns a `VideoSearchResponse`, and the default a `YouTubeSearchListResponse`.
+- `list_youtube_search` stays, the same as `search_youtube` without `analyze`. On both clients.
+- The API does not change: `POST /v1/youtube/search` without `analyze` is still the AI search. The SDK now sends `analyze` with every search.
+- **Breaking: the deprecated methods, parameters and aliases are removed.** Each one has its replacement:
+
+| Removed | Use instead |
+|---|---|
+| `get_youtube_transcript(...)` | `get_transcript(...)` |
+| `search_videos(...)` | `search_youtube(..., analyze=True)` |
+| `analyze_file_scenes(file_id)` | `watch_file(file_id)` |
+| `detail=` on `watch_video`, `submit_watch_video` and `client.watch` | Nothing: leave it out. The API no longer used it |
+| `RateLimitExceeded` | `RateLimitExceededError` |
+| `JobTimeoutError` | `TaskTimeoutError` |
+| `vidnavigator.models.ExtractionTokenUsage` | `vidnavigator.models.UsageBlock` |
+| `task.data.error_message` on TikTok profile, search and LIVE search tasks | `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
+| `get_usage().data.usage.video_transcripts`, `youtube_transcripts`, `video_searches`, `video_analyses`, `video_scene_analyses` and `video_uploads` | The counters per meter: `standard_request`, `residential_request`, `search_request`, `analysis_request`, `transcription_hour`, `watch_hour`... The API no longer sent the old ones |
+
+- 4.0.0 also brings the changes of [3.7.0](#whats-new-in-370), which was not published on its own.
+
+**Migration:** code that used `search_youtube()` for the AI analysis must now pass `analyze=True`.
+
+```python
+# 3.x
+results = client.search_youtube(query="how to train a neural network", start_year=2023)
+
+# 4.0
+results = client.search_youtube(query="how to train a neural network", analyze=True, start_year=2023)
+```
+
+A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` / `"popularity"` still runs without the change, but returns YouTube's own results instead of the AI ranking. A call with a parameter of the AI search raises `ValueError` until `analyze=True` is added.
+
 ## What's new in 3.7.0
 
 - **[YouTube search filters](#search-results):** `list_youtube_search` takes `type` (`"videos"` without Shorts, or `"shorts"` alone), `length` (`"short"`, `"medium"`, `"long"`), `features` (`"hd"`, `"4k"`, `"subtitles"`, `"creative_commons"`...) and `country`, the country the search is made from (default `"us"`). Like the other filters, they travel in the cursor.
@@ -1718,17 +1758,17 @@ One client can be reused for any number of calls. If you use threads, create one
 ## What's new in 3.3.0
 
 - **The SDK calls the new extraction paths:** `extract_video_data`, `submit_extract_video_data` and `client.extract_video` submit to `POST /v1/extract/async` and poll `GET /v1/extract/{task_id}` (the job's `check_status_url`). The job type is still `"extract_video"`, and nothing else changes: same parameters, same results.
-- **`watch_file(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file`, the file id in the JSON body; it returns a `FileScenesResponse`, as before. `analyze_file_scenes(file_id)` remains as an alias of `watch_file`.
+- **`watch_file(file_id)`** starts the scene analysis of an uploaded file with `POST /v1/watch/file`, the file id in the JSON body; it returns a `FileScenesResponse`, as before. `analyze_file_scenes(file_id)` remained as an alias of `watch_file` until 4.0.0.
 
 ## What's new in 3.2.0
 
 - **Watching is counted in hours of video.** The scenes (`watch_video`, and `include_scenes` on extraction, tweet analysis and uploaded files) are charged on the new `watch_hour` meter, in hours, instead of `frame_analysis`: read `usage.charge_for("watch_hour")` on a call, and `get_usage().data.usage.watch_hour` (unit `"hours"`) for the period. Prices: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 - **`usage.frame_analysis` stays** in `get_usage`: it counts the scenes charged in frames earlier in the period. `frames_analyzed` is unchanged.
-- **`detail` on watch is deprecated:** the API no longer uses it and the SDK no longer sends it.
+- **`detail` on watch is deprecated:** the API no longer uses it and the SDK no longer sends it. Removed in 4.0.0.
 
 ## What's new in 3.1.0
 
-- **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names still work.
+- **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names worked until 4.0.0.
 - **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raise `InsufficientCreditsError`; `exc.error_code` carries the code the API sent.
 
 ## What's new in 3.0.2
@@ -1762,7 +1802,7 @@ One client can be reused for any number of calls. If you use threads, create one
 ## What's new in 2.5.0
 
 - **Scenes in extraction:** `include_scenes=True` on `extract_video_data` and `extract_file_data` uses what the video or file shows (its scenes, with the text on screen) together with the transcript. The results carry `frames_analyzed`. (The analysis methods got it too, and a background job; they were removed in 3.0.0.)
-- **[Scenes of a file](#scenes-of-a-file):** `upload_file(..., include_scenes=True)`, `analyze_file_scenes(file_id)`, `file_info.scenes_status`, and the scenes in `get_file`. `ScenesNotAvailableError` when they are asked for and not there yet.
+- **[Scenes of a file](#scenes-of-a-file):** `upload_file(..., include_scenes=True)`, `analyze_file_scenes(file_id)` (now `watch_file`), `file_info.scenes_status`, and the scenes in `get_file`. `ScenesNotAvailableError` when they are asked for and not there yet.
 
 ## What's new in 2.4.0
 
@@ -1807,7 +1847,7 @@ Version 2.0 runs speech-to-text and TikTok operations as background jobs. Most c
 | `extract_video_data(..., include_usage=True).usage.total_tokens` | Use `usage.analysis_tokens.total_tokens` |
 | `submit_tiktok_profile_scrape` / `submit_tiktok_search` returned the submit response | They return a `Job`. `job.data.task_id` still works; **`job.status` is now a method**, so replace `task.status == "success"` checks. |
 | Manual polling loops on `get_tiktok_profile_scrape` | `scrape_tiktok_profile(...)`, or `job.result()` on a submitted job |
-| `task.data.error_message` on failed TikTok tasks | Deprecated; read `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
+| `task.data.error_message` on failed TikTok tasks | Removed in 4.0.0; read `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
 | A 401 raised the generic `VidNavigatorError` | It raises `AuthenticationError` |
 
 New in 2.0: `submit_transcribe_video`, `submit_extract_video_data`, `submit_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `resume_job`, `webhook_url` on every job method, `sort_by` and `published_within` for TikTok search, the webhook helpers, and `status_code` / `error_code` / `docs_url` / `payload` on every API exception.
