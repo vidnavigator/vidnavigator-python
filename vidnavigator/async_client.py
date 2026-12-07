@@ -748,6 +748,54 @@ class AsyncVidNavigatorClient:
                 raise
             return partial
 
+    async def list_youtube_search(
+        self,
+        query: Optional[str] = None,
+        *,
+        max_results: Optional[int] = None,
+        upload_date: Optional[str] = None,
+        focus: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeSearchListResponse:
+        """List YouTube's own search results, without AI, one page per call.
+
+        Pass ``data.next_cursor`` back as *cursor* for the next results. See
+        :meth:`VidNavigatorClient.list_youtube_search`.
+        """
+        return await self._call(_core.list_youtube_search(
+            query=query,
+            max_results=max_results,
+            upload_date=upload_date,
+            focus=focus,
+            include_shorts=include_shorts,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    async def list_youtube_channel_videos(
+        self,
+        channel: Optional[str] = None,
+        *,
+        sort: Optional[str] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeChannelVideosResponse:
+        """List the videos of a YouTube channel (its Videos tab), without AI, one page per call.
+
+        Pass ``data.next_cursor`` back as *cursor* for the next videos. See
+        :meth:`VidNavigatorClient.list_youtube_channel_videos`.
+        """
+        return await self._call(_core.list_youtube_channel_videos(
+            channel=channel,
+            sort=sort,
+            max_results=max_results,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
     async def search_files(
         self,
         *,

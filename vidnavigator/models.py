@@ -335,6 +335,70 @@ ExtractionTokenUsage = UsageBlock
 
 
 # ---------------------------------------------------------------------------
+# YouTube lists, without AI (/youtube/search with analyze=false, /youtube/channel)
+# ---------------------------------------------------------------------------
+
+
+class YouTubeListedVideo(BaseModel):
+    """A video as YouTube lists it, in search results or on a channel's page: no AI analysis, no transcript.
+
+    Fields YouTube does not show for a video are ``None``.
+    """
+
+    id: str
+    title: Optional[str] = None
+    url: str
+    thumbnail: Optional[str] = None
+    # The excerpt of the description YouTube shows in search results. Search results only.
+    description: Optional[str] = None
+    # Length in seconds. None for a Short found by a search, a live broadcast and an upcoming one.
+    duration: Optional[int] = None
+    # As YouTube displays it: exact below 1,000, rounded above ("3.8M views" gives 3800000).
+    # None for a live broadcast and an upcoming one.
+    views: Optional[int] = None
+    # For a live broadcast: the people watching now.
+    live_viewers: Optional[int] = Field(None, alias="live_viewers")
+    # When the video was published, as YouTube writes it, in English and relative to now:
+    # "3 days ago", "Streamed 2 hours ago". ``get_transcript`` gives the exact date of a video.
+    published_text: Optional[str] = Field(None, alias="published_text")
+    # Channel name. None for a Short found by a search.
+    channel: Optional[str] = None
+    channel_id: Optional[str] = Field(None, alias="channel_id")
+    channel_url: Optional[str] = Field(None, alias="channel_url")
+    # A Short (vertical video of at most 3 minutes).
+    is_short: bool = Field(False, alias="is_short")
+    # Broadcasting live now.
+    is_live: bool = Field(False, alias="is_live")
+    # A scheduled live broadcast or premiere that has not started.
+    is_upcoming: bool = Field(False, alias="is_upcoming")
+
+    @_pre_validator("duration", "views", "live_viewers")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class YouTubeChannel(BaseModel):
+    """A YouTube channel, as its page shows it."""
+
+    id: str
+    title: Optional[str] = None
+    # e.g. "@FRANCE24"
+    handle: Optional[str] = None
+    url: Optional[str] = None
+    # The channel's avatar.
+    thumbnail: Optional[str] = None
+    # As YouTube displays them, rounded above 1,000 ("8.8M subscribers" gives 8800000).
+    subscriber_count: Optional[int] = Field(None, alias="subscriber_count")
+    video_count: Optional[int] = Field(None, alias="video_count")
+
+    @_pre_validator("subscriber_count", "video_count")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+# ---------------------------------------------------------------------------
 # Async jobs (shared by /transcribe, /watch, /extract, /tweet/statement and TikTok)
 # ---------------------------------------------------------------------------
 
@@ -1039,6 +1103,40 @@ class VideoSearchResponse(BaseModel):
     data: VideoSearchData
     usage: Optional[UsageBlock] = None
     error_code: Optional[str] = Field(None, alias="error_code")
+
+
+class YouTubeSearchListData(BaseModel):
+    results: List[YouTubeListedVideo] = Field(default_factory=list)
+    query: str
+    # Number of results in this answer.
+    total_found: int = Field(alias="total_found")
+    # Pass it as ``cursor`` for the next results; None when YouTube has no more.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class YouTubeSearchListResponse(BaseModel):
+    """YouTube's own search results, without AI (``list_youtube_search``)."""
+
+    status: str
+    data: YouTubeSearchListData
+    usage: Optional[UsageBlock] = None
+
+
+class YouTubeChannelVideosData(BaseModel):
+    channel: YouTubeChannel
+    videos: List[YouTubeListedVideo] = Field(default_factory=list)
+    # Number of videos in this answer.
+    total_found: int = Field(alias="total_found")
+    # Pass it as ``cursor`` for the next videos; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class YouTubeChannelVideosResponse(BaseModel):
+    """A YouTube channel and the videos of its Videos tab (``list_youtube_channel_videos``)."""
+
+    status: str
+    data: YouTubeChannelVideosData
+    usage: Optional[UsageBlock] = None
 
 
 class FileSearchData(BaseModel):

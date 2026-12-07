@@ -13,6 +13,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
+- **YouTube:** [Search results and channel videos, without AI](#youtube-lists) · [Search with AI analysis](#search-youtube)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -27,6 +28,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Scenes: what a video shows, with the text on screen | Yes | Yes |
 | Structured data extraction: a summary, answers to questions, or the fields of your JSON Schema | Yes | Yes |
 | Semantic search across content | Yes (YouTube) | Yes |
+| YouTube search results and a channel's videos, as YouTube lists them | Yes | -- |
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
@@ -138,6 +140,8 @@ for scene in resp.data.scenes:
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
 | Find YouTube videos about a topic | `search_youtube` | immediately |
+| List YouTube's own search results, without AI, page by page | `list_youtube_search` | immediately |
+| List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
 | Call the API from asyncio code (FastAPI, aiohttp, bots, agents) | [`AsyncVidNavigatorClient`](#async-client) | the same results, awaited |
@@ -1002,6 +1006,71 @@ Delivery is at-least-once and best effort: up to 5 attempts over about 13 minute
 
 ---
 
+## YouTube Lists
+
+`list_youtube_search` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+
+### Search results
+
+```python
+page = client.list_youtube_search("electric cars", upload_date="week", max_results=50)
+
+for video in page.data.results:
+    print(video.title, video.duration, video.views, video.published_text, video.channel, video.url)
+
+# The next results: the query and the filters travel in the cursor.
+if page.data.next_cursor:
+    page = client.list_youtube_search(cursor=page.data.next_cursor)
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `query` | `str` | What to search for. Required, except with `cursor` |
+| `max_results` | `int` | From 1 to 100 (default 20) |
+| `upload_date` | `str` | `"hour"`, `"today"`, `"week"`, `"month"` or `"year"` |
+| `focus` | `str` | `"relevance"` (default, YouTube's order) or `"popularity"` (most viewed first) |
+| `include_shorts` | `bool` | `False` leaves Shorts out (default `True`) |
+| `cursor` | `str` | `data.next_cursor` of the previous call |
+| `include_usage` | `bool` | Attach a per-call `usage` block to the response |
+
+A video can occasionally appear again on a later page. For videos ranked by an AI analysis of their transcripts, use [`search_youtube`](#search-youtube).
+
+### Channel videos
+
+```python
+page = client.list_youtube_channel_videos("https://www.youtube.com/@FRANCE24", sort="popular", max_results=100)
+
+channel = page.data.channel
+print(channel.title, channel.handle, channel.subscriber_count, channel.video_count)
+
+videos = list(page.data.videos)
+while page.data.next_cursor and len(videos) < 500:
+    page = client.list_youtube_channel_videos(cursor=page.data.next_cursor)
+    videos.extend(page.data.videos)
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `channel` | `str` | The channel's URL (`https://www.youtube.com/@FRANCE24`, `/channel/UC...`, `/c/...`, `/user/...`), its handle (`@FRANCE24`) or its channel ID (`UC...`). Required, except with `cursor` |
+| `sort` | `str` | `"latest"` (default, newest first), `"popular"` (most viewed first) or `"oldest"` |
+| `max_results` | `int` | From 1 to 300 (default 30) |
+| `cursor` | `str` | `data.next_cursor` of the previous call; the channel and the sort travel in it |
+| `include_usage` | `bool` | Attach a per-call `usage` block to the response |
+
+Only the channel's Videos tab is listed: not its Shorts, nor the recordings of its Live tab.
+
+### What each video has
+
+`YouTubeListedVideo`: `id`, `title`, `url`, `thumbnail`, `duration` (seconds), `views`, `published_text` (as YouTube writes it, in English: `"3 days ago"`, `"Streamed 2 hours ago"`), `channel`, `channel_id`, `channel_url`, and the flags `is_short`, `is_live` and `is_upcoming`. Search results also have `description` (the excerpt YouTube shows), and a live broadcast has `live_viewers`. View counts are as YouTube displays them: exact below 1,000, rounded above. A field YouTube does not show is `None`: no `duration` for a Short found by a search, a live broadcast or an upcoming one, no `views` for a live or upcoming one. `get_transcript(video_url=..., metadata_only=True)` gives the exact date of a video.
+
+`YouTubeChannel` (`data.channel`): `id`, `title`, `handle`, `url`, `thumbnail` (the avatar), `subscriber_count` and `video_count`, rounded as YouTube displays them.
+
+A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from the other method or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent.
+
+A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. Both methods are on the [async client](#async-client) too: `await client.list_youtube_search(...)`.
+
+---
+
 ## TikTok Profile Scraping
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
@@ -1246,7 +1315,7 @@ How long sessions and sentences are kept, the limits and the prices: see the [do
 
 ### Search YouTube
 
-Search across all of YouTube. This runs a standard YouTube search, then ranks the results with AI analysis of their transcripts.
+Search across all of YouTube. This runs a standard YouTube search, then ranks the results with AI analysis of their transcripts. For YouTube's own results as YouTube lists them, without AI and page by page, use [`list_youtube_search`](#youtube-lists).
 
 ```python
 results = client.search_youtube(
@@ -1438,7 +1507,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_channel_videos`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -1519,7 +1588,7 @@ except VidNavigatorError as exc:
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
-| `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id` |
+| `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id`, or a YouTube channel that does not exist (`channel_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A [LIVE transcription](#tiktok-live-transcription) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
@@ -1528,7 +1597,7 @@ except VidNavigatorError as exc:
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVE rooms at once as it may (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id`. Named `JobTimeoutError` before 3.1.0, a name that still works |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1575,6 +1644,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 3.6.0
+
+- **[YouTube lists](#youtube-lists), without AI:** `list_youtube_search` returns YouTube's own search results (filters `upload_date`, `focus`, `include_shorts`), and `list_youtube_channel_videos` the videos of a channel with the channel's details. Both answer right away, one page per call, and give the next page with `data.next_cursor`. On both clients. New models: `YouTubeListedVideo`, `YouTubeChannel`, `YouTubeSearchListResponse` and `YouTubeChannelVideosResponse`.
+- **New error codes, on the existing classes:** `channel_not_found` (`NotFoundError`), `youtube_unavailable` (`ServerError`, 502), `invalid_channel` and `invalid_cursor` (`BadRequestError`).
 
 ## What's new in 3.5.1
 
