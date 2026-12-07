@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/3.5.1"
+USER_AGENT = "vidnavigator-python/3.6.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -811,6 +811,57 @@ def partial_youtube_search(exc: PaymentRequiredError) -> Optional[models.VideoSe
     if payload.get("status") == "partial" and payload.get("data"):
         return parse_model(models.VideoSearchResponse, payload)
     return None
+
+
+# A list of many results reads several YouTube pages, and may take up to about a
+# minute: the client's timeout is raised to this for these calls only.
+YOUTUBE_LIST_TIMEOUT = 60.0
+
+
+def _youtube_list(path: str, payload: Dict[str, Any], include_usage: bool, model_cls: Any) -> Request:
+    if include_usage:
+        payload["include_usage"] = True
+    return Request("POST", path, {"json_body": payload, "min_timeout": YOUTUBE_LIST_TIMEOUT}, _model(model_cls))
+
+
+def list_youtube_search(
+    *,
+    query: Optional[str] = None,
+    max_results: Optional[int] = None,
+    upload_date: Optional[str] = None,
+    focus: Optional[str] = None,
+    include_shorts: Optional[bool] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/youtube/search`` with ``analyze: false``: YouTube's own results, without AI. Only the given fields are sent."""
+    if not query and not cursor:
+        raise ValueError("Pass query, or the cursor of a previous call")
+    payload = _with_optional(
+        {"analyze": False},
+        query=query,
+        max_results=max_results,
+        upload_date=upload_date,
+        focus=focus,
+        include_shorts=include_shorts,
+        cursor=cursor,
+    )
+    return _youtube_list("/youtube/search", payload, include_usage, models.YouTubeSearchListResponse)
+
+
+def list_youtube_channel_videos(
+    *,
+    channel: Optional[str] = None,
+    sort: Optional[str] = None,
+    max_results: Optional[int] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/youtube/channel``: the videos of a channel's Videos tab. Only the given fields are sent."""
+    if not channel and not cursor:
+        raise ValueError("Pass channel, or the cursor of a previous call")
+    payload = _with_optional({}, channel=channel, sort=sort, max_results=max_results, cursor=cursor)
+    return _youtube_list("/youtube/channel", payload, include_usage, models.YouTubeChannelVideosResponse)
 
 
 def search_files(*, query: str, namespace_ids: Optional[List[str]] = None,

@@ -1105,6 +1105,106 @@ class VidNavigatorClient:
             include_usage=include_usage,
         )
 
+    def list_youtube_search(
+        self,
+        query: Optional[str] = None,
+        *,
+        max_results: Optional[int] = None,
+        upload_date: Optional[str] = None,
+        focus: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeSearchListResponse:
+        """List YouTube's own search results, without AI, one page per call.
+
+        Each result is a :class:`~vidnavigator.models.YouTubeListedVideo`, as
+        YouTube lists it: title, length, views, age, channel, and Shorts and
+        live broadcasts flagged. Only the parameters you pass are sent; the API
+        applies its defaults to the others.
+
+        Parameters
+        ----------
+        query:
+            What to search for. Required, except with *cursor*.
+        max_results:
+            From 1 to 100 (the API's default: 20).
+        upload_date:
+            ``"hour"``, ``"today"``, ``"week"``, ``"month"`` or ``"year"``:
+            only videos uploaded in the last hour, today, this week...
+        focus:
+            ``"relevance"`` (the API's default, YouTube's order) or
+            ``"popularity"`` (most viewed first).
+        include_shorts:
+            ``False`` leaves Shorts out of the results.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next results.
+            The query and the filters travel in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` when YouTube has no more results. A
+        video can occasionally appear again on a later page.
+        Raises ``ValueError`` when neither *query* nor *cursor* is given.
+        """
+        return self._call(_core.list_youtube_search(
+            query=query,
+            max_results=max_results,
+            upload_date=upload_date,
+            focus=focus,
+            include_shorts=include_shorts,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    def list_youtube_channel_videos(
+        self,
+        channel: Optional[str] = None,
+        *,
+        sort: Optional[str] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeChannelVideosResponse:
+        """List the videos of a YouTube channel (its Videos tab), without AI, one page per call.
+
+        ``data.channel`` is the channel (:class:`~vidnavigator.models.YouTubeChannel`),
+        ``data.videos`` its videos (:class:`~vidnavigator.models.YouTubeListedVideo`).
+        The channel's Shorts and the recordings of its Live tab are not listed.
+        Only the parameters you pass are sent.
+
+        Parameters
+        ----------
+        channel:
+            The channel's URL (``https://www.youtube.com/@FRANCE24``,
+            ``/channel/UC...``, ``/c/...``, ``/user/...``), its handle
+            (``@FRANCE24``) or its channel ID (``UC...``). Required, except
+            with *cursor*.
+        sort:
+            ``"latest"`` (the API's default, newest first), ``"popular"``
+            (most viewed first) or ``"oldest"``.
+        max_results:
+            From 1 to 300 (the API's default: 30).
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next videos.
+            The channel and the sort travel in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list. A channel that
+        does not exist raises ``NotFoundError`` (``error_code ==
+        "channel_not_found"``); an address that is not a channel raises
+        ``BadRequestError`` (``"invalid_channel"``).
+        Raises ``ValueError`` when neither *channel* nor *cursor* is given.
+        """
+        return self._call(_core.list_youtube_channel_videos(
+            channel=channel,
+            sort=sort,
+            max_results=max_results,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
     def search_files(
         self,
         *,

@@ -26,6 +26,7 @@ vidnavigator-python/
     test_tiktok_webhooks.py    # TikTok jobs, webhook_url pass-through, new filters
     test_watch.py              # Watch: submit, job, blocking call, sync and async clients
     test_live_transcription.py # TikTok LIVE transcription: sessions, the event stream (parsing, reconnection), polling
+    test_youtube_lists.py      # YouTube lists without AI: search results and channel videos, both clients
     test_webhooks.py           # Webhook signature verification tests
     test_error_mapping.py      # HTTP status -> exception mapping tests
     test_extract_endpoints.py  # Extraction endpoint unit tests
