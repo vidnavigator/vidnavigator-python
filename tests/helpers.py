@@ -63,6 +63,7 @@ def live_session(status="listening", session_id=LIVE_SESSION_ID, **extra):
     over = status in ("ended", "failed")
     return {
         "id": session_id,
+        "platform": "tiktok",
         "status": status,
         "end_reason": "stopped" if status == "ended" else None,
         "error": None,
@@ -86,6 +87,24 @@ def live_session(status="listening", session_id=LIVE_SESSION_ID, **extra):
     }
 
 
+YOUTUBE_VIDEO_ID = "n6IyJ5RNt9I"
+YOUTUBE_CHANNEL_ID = "UCx9Pa1sIDdIXNbQ0abcdefg"
+
+
+def youtube_live_session(status="listening", session_id=LIVE_SESSION_ID, **extra):
+    """A YouTube LIVE transcription session: the same object, its `room` the live video and its channel."""
+    return live_session(status, session_id=session_id, **{
+        "platform": "youtube",
+        "room": {
+            "id": YOUTUBE_VIDEO_ID,
+            "title": "Live news",
+            "url": f"https://www.youtube.com/watch?v={YOUTUBE_VIDEO_ID}",
+            "author": {"unique_id": YOUTUBE_CHANNEL_ID, "nickname": "News Channel"},
+        },
+        **extra,
+    })
+
+
 def live_segment(seq, **extra):
     """A final sentence of a LIVE transcription."""
     return {
@@ -99,12 +118,12 @@ def live_segment(seq, **extra):
     }
 
 
-def live_page(segments, status="listening", after_seq=0, has_more=False, partial=None):
-    """A `GET /tiktok/live/transcribe/{session_id}` answer."""
+def live_page(segments, status="listening", after_seq=0, has_more=False, partial=None, session=live_session):
+    """A `GET /tiktok/live/transcribe/{session_id}` answer (`session=youtube_live_session`: YouTube's)."""
     return {
         "status": "success",
         "data": {
-            "session": live_session(status),
+            "session": session(status),
             "segments": segments,
             "partial": partial,
             "pagination": {

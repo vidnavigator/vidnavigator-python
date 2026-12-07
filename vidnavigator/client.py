@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, Iterator, List, Literal, Optional, Union, overload
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Union, overload
 import requests
 
 from .exceptions import PaymentRequiredError, VidNavigatorError
@@ -825,7 +825,7 @@ class VidNavigatorClient:
         ))
 
     def list_tiktok_live_transcriptions(self, status: str = "active") -> models.LiveTranscriptionListResponse:
-        """List your organization's LIVE transcription sessions, newest first.
+        """List your organization's TikTok LIVE transcription sessions, newest first.
 
         *status* is ``"active"`` (the sessions in progress) or ``"all"`` (the
         ended and failed ones too, for as long as they are kept).
@@ -870,11 +870,13 @@ class VidNavigatorClient:
     ) -> Iterator[models.LiveTranscriptionEvent]:
         """Follow LIVE transcriptions as they happen: a generator over the API's event stream.
 
-        One connection carries the events of every session of your
-        organization. Pass *session_id* to keep the events of one session: the
-        generator then ends by itself after that session's ``ended`` event.
-        Each item is a :class:`~vidnavigator.models.LiveTranscriptionEvent`
-        (``event``, ``id``, ``session_id``, ``data``):
+        One connection carries the events of every TikTok session of your
+        organization (YouTube sessions have their own stream,
+        :meth:`stream_youtube_live_transcription_events`). Pass *session_id* to
+        keep the events of one session: the generator then ends by itself
+        after that session's ``ended`` event. Each item is a
+        :class:`~vidnavigator.models.LiveTranscriptionEvent` (``event``,
+        ``id``, ``session_id``, ``platform``, ``data``):
 
         - ``"started"``: the session starts listening.
         - ``"final"``: a sentence is complete and will not change. It is in
@@ -915,6 +917,165 @@ class VidNavigatorClient:
         :meth:`stop_tiktok_live_transcription`, or it stops by itself, with
         ``end_reason`` ``"no_reader"``, once nobody follows it for a while.
         """
+        yield from self._stream_live_transcription_events(_core.TIKTOK_LIVE_EVENTS_PATH, session_id, after,
+                                                          reconnect)
+
+    def iter_tiktok_live_transcription_segments(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SEGMENTS_POLL_INTERVAL,
+    ) -> Iterator[models.LiveTranscriptSegment]:
+        """Iterate over the final sentences of a session by polling, until the session is over.
+
+        A generator of :class:`~vidnavigator.models.LiveTranscriptSegment`, in
+        order, starting after *after_seq*: the sentences already said, then
+        the new ones as they come, read with
+        :meth:`get_tiktok_live_transcription` every *poll_interval* seconds.
+        It ends once the session has ended or failed and its last sentence was
+        returned. Simpler than the event stream, a little less immediate.
+        """
+        yield from self._iter_live_transcription_segments(self.get_tiktok_live_transcription, session_id,
+                                                          after_seq, poll_interval)
+
+    # YouTube LIVE transcription ---------------------------------------------------
+    def start_youtube_live_transcription(
+        self,
+        *,
+        video_id: Optional[str] = None,
+        url: Optional[str] = None,
+        channel: Optional[str] = None,
+        language: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
+        include_partials: Optional[bool] = None,
+        include_speakers: Optional[bool] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveTranscriptionStartResponse:
+        """Start transcribing a YouTube live in real time. Pass exactly one of the first three.
+
+        The same session as :meth:`start_tiktok_live_transcription`, with
+        ``platform == "youtube"``: its ``room`` is the live video (``id`` the
+        video ID, ``url`` its watch URL, ``author.unique_id`` the channel ID,
+        ``author.nickname`` the channel's name). Read the transcript with
+        :meth:`stream_youtube_live_transcription_events`,
+        :meth:`get_youtube_live_transcription` or a *webhook_url*. YouTube
+        sends a live's sound in pieces of a few seconds: a final sentence
+        typically comes five to ten seconds after it was said.
+
+        Parameters
+        ----------
+        video_id:
+            The ID of a YouTube video that is live now, e.g. the ``id`` of a
+            :meth:`list_youtube_live` result.
+        url:
+            The live's URL (``https://www.youtube.com/watch?v=<id>``,
+            ``https://youtu.be/<id>``, ``https://www.youtube.com/live/<id>``),
+            or a channel URL (``https://www.youtube.com/@handle``, its
+            ``/live`` page, ``https://www.youtube.com/channel/UC...``): its
+            live now.
+        channel:
+            A channel, by ``@handle``, channel URL or channel ID (``UC...``):
+            the live it broadcasts now.
+        language, max_duration_minutes, include_partials, include_speakers, webhook_url:
+            As in :meth:`start_tiktok_live_transcription`.
+
+        Starting a session on a live your organization already transcribes
+        returns the running session. A video that is not live now (ended, not
+        started yet, or not a live) raises
+        :class:`~vidnavigator.LiveEndedError`; a video that does not exist or
+        is private, or a channel that does not exist or is not live now,
+        :class:`~vidnavigator.NotFoundError` (``live_not_found``). When
+        YouTube does not serve the live or its sound (a live for members only
+        or restricted by age, for example),
+        :class:`~vidnavigator.ServerError` (502, ``live_unavailable``).
+        :class:`~vidnavigator.TooManyActiveSessionsError` (the limit counts
+        TikTok and YouTube together) and
+        :class:`~vidnavigator.SystemOverloadError` as for TikTok. The call
+        waits up to two minutes, whatever the client's ``timeout``.
+        """
+        return self._call(_core.start_youtube_live_transcription(
+            video_id=video_id,
+            url=url,
+            channel=channel,
+            language=language,
+            max_duration_minutes=max_duration_minutes,
+            include_partials=include_partials,
+            include_speakers=include_speakers,
+            webhook_url=webhook_url,
+        ))
+
+    def list_youtube_live_transcriptions(self, status: str = "active") -> models.LiveTranscriptionListResponse:
+        """List your organization's YouTube LIVE transcription sessions, newest first.
+
+        *status* is ``"active"`` (the sessions in progress) or ``"all"`` (the
+        ended and failed ones too, for as long as they are kept).
+        """
+        return self._call(_core.list_youtube_live_transcriptions(status))
+
+    def get_youtube_live_transcription(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveTranscriptionResponse:
+        """Get a YouTube LIVE transcription session and a page of its final sentences, in order.
+
+        As :meth:`get_tiktok_live_transcription`. A TikTok session, or an
+        unknown one, raises :class:`~vidnavigator.NotFoundError`.
+        """
+        return self._call(_core.get_youtube_live_transcription(session_id, after_seq=after_seq, limit=limit))
+
+    def stop_youtube_live_transcription(self, session_id: str) -> models.LiveTranscriptionStopResponse:
+        """Stop a YouTube LIVE transcription session; it ends within a few seconds.
+
+        As :meth:`stop_tiktok_live_transcription`.
+        """
+        return self._call(_core.stop_youtube_live_transcription(session_id))
+
+    def stream_youtube_live_transcription_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> Iterator[models.LiveTranscriptionEvent]:
+        """Follow YouTube LIVE transcriptions as they happen: a generator over the API's event stream.
+
+        One connection carries the events of every YouTube session of your
+        organization; *session_id* keeps one session's. Same events,
+        parameters, reconnection and exceptions as
+        :meth:`stream_tiktok_live_transcription_events`. The event ids are
+        shared with the TikTok stream, so the ids of one stream can skip
+        numbers: resuming after the last one received is all it takes.
+        """
+        yield from self._stream_live_transcription_events(_core.YOUTUBE_LIVE_EVENTS_PATH, session_id, after,
+                                                          reconnect)
+
+    def iter_youtube_live_transcription_segments(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SEGMENTS_POLL_INTERVAL,
+    ) -> Iterator[models.LiveTranscriptSegment]:
+        """Iterate over the final sentences of a YouTube session by polling, until the session is over.
+
+        As :meth:`iter_tiktok_live_transcription_segments`, read with
+        :meth:`get_youtube_live_transcription`.
+        """
+        yield from self._iter_live_transcription_segments(self.get_youtube_live_transcription, session_id,
+                                                          after_seq, poll_interval)
+
+    # LIVE transcription, what both platforms share ---------------------------------
+    def _stream_live_transcription_events(
+        self,
+        path: str,
+        session_id: Optional[str],
+        after: Optional[int],
+        reconnect: bool,
+    ) -> Iterator[models.LiveTranscriptionEvent]:
+        """The event stream of *path* (a platform's), connected again whenever it is cut."""
         stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
         connect_timeout = self.timeout[0] if isinstance(self.timeout, tuple) else self.timeout
         while True:
@@ -923,7 +1084,7 @@ class VidNavigatorClient:
             try:
                 response = self.session.request(
                     "GET",
-                    f"{self.base_url}{_core.LIVE_EVENTS_PATH}",
+                    f"{self.base_url}{path}",
                     params=params,
                     headers=headers,
                     timeout=(connect_timeout, _core.LIVE_EVENTS_READ_TIMEOUT),
@@ -951,25 +1112,16 @@ class VidNavigatorClient:
                 return
             time.sleep(stream.next_delay())
 
-    def iter_tiktok_live_transcription_segments(
+    def _iter_live_transcription_segments(
         self,
+        get_page: Callable[..., models.LiveTranscriptionResponse],
         session_id: str,
-        *,
-        after_seq: int = 0,
-        poll_interval: float = _core.LIVE_SEGMENTS_POLL_INTERVAL,
+        after_seq: int,
+        poll_interval: float,
     ) -> Iterator[models.LiveTranscriptSegment]:
-        """Iterate over the final sentences of a session by polling, until the session is over.
-
-        A generator of :class:`~vidnavigator.models.LiveTranscriptSegment`, in
-        order, starting after *after_seq*: the sentences already said, then
-        the new ones as they come, read with
-        :meth:`get_tiktok_live_transcription` every *poll_interval* seconds.
-        It ends once the session has ended or failed and its last sentence was
-        returned. Simpler than the event stream, a little less immediate.
-        """
+        """Every final sentence after *after_seq*, read with *get_page* (a platform's), until the session is over."""
         while True:
-            page = self.get_tiktok_live_transcription(session_id, after_seq=after_seq,
-                                                      limit=_core.LIVE_SEGMENTS_PAGE)
+            page = get_page(session_id, after_seq=after_seq, limit=_core.LIVE_SEGMENTS_PAGE)
             for segment in page.data.segments:
                 yield segment
             after_seq, has_more, finished = _core.next_live_segments_page(page, after_seq)

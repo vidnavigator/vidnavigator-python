@@ -9,14 +9,18 @@ def test_extraction_api_response_with_usage():
         "status": "success",
         "data": {"mood": "upbeat", "topics": ["a", "b"]},
         "usage": {
-            "prompt_tokens": 100,
-            "completion_tokens": 50,
-            "total_tokens": 150,
+            "charges": [{
+                "service_type": "analysis_request", "quantity": 1, "credits": 1,
+                "tokens": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
+            }],
+            "total_credits": 1,
         },
     }
     m = _parse_model(ExtractionApiResponse, raw)
     assert m.data["mood"] == "upbeat"
-    assert m.usage.total_tokens == 150
+    assert m.usage.analysis_tokens.total_tokens == 150
+    # The token counts are on the analysis_request charge only (4.0.0: no flat copy on the block).
+    assert not hasattr(m.usage, "total_tokens")
 
 
 def test_extraction_api_response_without_usage():

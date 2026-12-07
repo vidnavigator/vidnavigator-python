@@ -418,10 +418,11 @@ def submit_tiktok_live_search(
 LIVE_ROOM_TIMEOUT = 120.0
 
 
-def _check_one_live_target(room_id: Any, username: Any, url: Any) -> None:
-    given = [name for name, value in (("room_id", room_id), ("username", username), ("url", url)) if value]
-    if len(given) != 1:
-        raise ValueError("Pass exactly one of room_id, username or url")
+def _check_exactly_one(**targets: Any) -> None:
+    """Exactly one of these arguments is given (an empty value counts as not given)."""
+    if sum(1 for value in targets.values() if value) != 1:
+        *first, last = targets
+        raise ValueError(f"Pass exactly one of {', '.join(first)} or {last}")
 
 
 def get_tiktok_live_room(
@@ -434,7 +435,7 @@ def get_tiktok_live_room(
     include_stream_urls: Optional[bool] = None,
     include_usage: bool = False,
 ) -> Request:
-    _check_one_live_target(room_id, username, url)
+    _check_exactly_one(room_id=room_id, username=username, url=url)
     payload = _with_optional(
         {},
         # A string: room ids have 19 digits, more than a JavaScript number holds.
@@ -479,10 +480,23 @@ def get_tiktok_live_search(task_id: str, *, cursor: Optional[str] = None, limit:
 
 
 # ---------------------------------------------------------------------------
-# TikTok LIVE transcription
+# LIVE transcription: TikTok and YouTube
 # ---------------------------------------------------------------------------
 
-LIVE_TRANSCRIBE_PATH = "/tiktok/live/transcribe"
+# Each platform has its own paths, served by the same handlers and returning the same
+# objects. A session is read, stopped and followed on the paths of the platform it was
+# started on; the event stream of a path carries that platform's sessions only.
+TIKTOK_LIVE_TRANSCRIBE_PATH = "/tiktok/live/transcribe"
+YOUTUBE_LIVE_TRANSCRIBE_PATH = "/youtube/live/transcribe"
+
+
+def _start_live_transcription(path: str, **fields: Any) -> Request:
+    """``POST`` a start: the fields given (``None`` ones are left out)."""
+    # The API looks the LIVE up before it answers: the same wait as for a LIVE room.
+    return Request(
+        "POST", path, {"json_body": _with_optional({}, **fields), "min_timeout": LIVE_ROOM_TIMEOUT},
+        _model(models.LiveTranscriptionStartResponse),
+    )
 
 
 def start_tiktok_live_transcription(
@@ -496,9 +510,9 @@ def start_tiktok_live_transcription(
     include_speakers: Optional[bool] = None,
     webhook_url: Optional[str] = None,
 ) -> Request:
-    _check_one_live_target(room_id, username, url)
-    payload = _with_optional(
-        {},
+    _check_exactly_one(room_id=room_id, username=username, url=url)
+    return _start_live_transcription(
+        TIKTOK_LIVE_TRANSCRIBE_PATH,
         # A string: room ids have 19 digits, more than a JavaScript number holds.
         room_id=None if room_id is None else str(room_id),
         username=username,
@@ -509,34 +523,78 @@ def start_tiktok_live_transcription(
         include_speakers=include_speakers,
         webhook_url=webhook_url,
     )
-    # The API looks the room up before it answers: the same wait as for a LIVE room.
-    return Request(
-        "POST", LIVE_TRANSCRIBE_PATH, {"json_body": payload, "min_timeout": LIVE_ROOM_TIMEOUT},
-        _model(models.LiveTranscriptionStartResponse),
+
+
+def start_youtube_live_transcription(
+    *,
+    video_id: Optional[str] = None,
+    url: Optional[str] = None,
+    channel: Optional[str] = None,
+    language: Optional[str] = None,
+    max_duration_minutes: Optional[int] = None,
+    include_partials: Optional[bool] = None,
+    include_speakers: Optional[bool] = None,
+    webhook_url: Optional[str] = None,
+) -> Request:
+    _check_exactly_one(video_id=video_id, url=url, channel=channel)
+    return _start_live_transcription(
+        YOUTUBE_LIVE_TRANSCRIBE_PATH,
+        video_id=video_id,
+        url=url,
+        channel=channel,
+        language=language,
+        max_duration_minutes=max_duration_minutes,
+        include_partials=include_partials,
+        include_speakers=include_speakers,
+        webhook_url=webhook_url,
     )
 
 
-def list_tiktok_live_transcriptions(status: str = "active") -> Request:
-    return Request("GET", LIVE_TRANSCRIBE_PATH, {"params": {"status": status}},
-                   _model(models.LiveTranscriptionListResponse))
+def _list_live_transcriptions(path: str, status: str) -> Request:
+    return Request("GET", path, {"params": {"status": status}}, _model(models.LiveTranscriptionListResponse))
 
 
-def _live_session_path(session_id: str) -> str:
+def _live_session_path(path: str, session_id: str) -> str:
     if not session_id:
         raise ValueError("session_id is required")
-    return f"{LIVE_TRANSCRIBE_PATH}/{session_id}"
+    return f"{path}/{session_id}"
 
 
-def get_tiktok_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+def _get_live_transcription(path: str, session_id: str, after_seq: int, limit: Optional[int]) -> Request:
     params: Dict[str, Any] = {"after_seq": after_seq}
     if limit is not None:
         params["limit"] = limit
-    return Request("GET", _live_session_path(session_id), {"params": params},
+    return Request("GET", _live_session_path(path, session_id), {"params": params},
                    _model(models.LiveTranscriptionResponse))
 
 
+def _stop_live_transcription(path: str, session_id: str) -> Request:
+    return Request("DELETE", _live_session_path(path, session_id), {},
+                   _model(models.LiveTranscriptionStopResponse))
+
+
+def list_tiktok_live_transcriptions(status: str = "active") -> Request:
+    return _list_live_transcriptions(TIKTOK_LIVE_TRANSCRIBE_PATH, status)
+
+
+def get_tiktok_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+    return _get_live_transcription(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit)
+
+
 def stop_tiktok_live_transcription(session_id: str) -> Request:
-    return Request("DELETE", _live_session_path(session_id), {}, _model(models.LiveTranscriptionStopResponse))
+    return _stop_live_transcription(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id)
+
+
+def list_youtube_live_transcriptions(status: str = "active") -> Request:
+    return _list_live_transcriptions(YOUTUBE_LIVE_TRANSCRIBE_PATH, status)
+
+
+def get_youtube_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+    return _get_live_transcription(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit)
+
+
+def stop_youtube_live_transcription(session_id: str) -> Request:
+    return _stop_live_transcription(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id)
 
 
 # Following a session by polling: the largest page the API serves, and how long to
@@ -561,7 +619,8 @@ def next_live_segments_page(response: Any, after_seq: int) -> Tuple[int, bool, b
 
 # --- The event stream (Server-Sent Events) ---
 
-LIVE_EVENTS_PATH = f"{LIVE_TRANSCRIBE_PATH}/events"
+TIKTOK_LIVE_EVENTS_PATH = f"{TIKTOK_LIVE_TRANSCRIBE_PATH}/events"
+YOUTUBE_LIVE_EVENTS_PATH = f"{YOUTUBE_LIVE_TRANSCRIBE_PATH}/events"
 # The stream sends a comment line every 15 s when it has nothing else to send: a
 # connection that stays silent this long is dead, and is opened again.
 LIVE_EVENTS_READ_TIMEOUT = 60.0
@@ -669,10 +728,12 @@ def live_transcription_event(sse: ServerSentEvent) -> Optional[models.LiveTransc
     if not isinstance(data, dict):
         return None
     session_id = data.get("session_id")
+    platform = data.get("platform")
     return models.LiveTranscriptionEvent(
         event=sse.event,
         id=_event_id(sse.id),
         session_id=session_id if isinstance(session_id, str) else None,
+        platform=platform if isinstance(platform, str) else None,
         data=data,
         segment=parse_model(models.LiveTranscriptSegment, data) if sse.event == "final" else None,
         partial=parse_model(models.LiveTranscriptPartial, data) if sse.event == "partial" else None,

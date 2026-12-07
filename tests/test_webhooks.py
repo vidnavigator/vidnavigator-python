@@ -197,7 +197,43 @@ def test_job_events_are_not_live_transcription_events():
 
     event = construct_webhook_event(BODY, _header(), SECRET, now=NOW)
     assert type(event) is WebhookEvent and not isinstance(event, LiveTranscriptionWebhookEvent)
-    assert LIVE_TRANSCRIPTION_EVENT_TYPES == ("tiktok_live_transcribe.segments", "tiktok_live_transcribe.ended")
+    assert LIVE_TRANSCRIPTION_EVENT_TYPES == (
+        "tiktok_live_transcribe.segments", "tiktok_live_transcribe.ended",
+        "youtube_live_transcribe.segments", "youtube_live_transcribe.ended",
+    )
+
+
+def test_construct_webhook_event_youtube_live_transcription():
+    from datetime import datetime, timezone
+
+    from vidnavigator.models import LiveTranscriptionWebhookEvent, LiveTranscriptSegment
+
+    def delivered(event_type, data):
+        body = json.dumps({"id": "evt_5", "type": event_type, "api_version": "1.0.0", "data": data}).encode()
+        return construct_webhook_event(body, _header(body), SECRET, now=NOW)
+
+    segments = delivered("youtube_live_transcribe.segments", {
+        "session_id": "s1", "platform": "youtube",
+        "segments": [{"seq": 1, "start": 0.4, "end": 2.1, "text": "Good evening.", "language": "en"}],
+    })
+    assert isinstance(segments, LiveTranscriptionWebhookEvent)
+    assert (segments.type, segments.data.session_id, segments.data.platform) == (
+        "youtube_live_transcribe.segments", "s1", "youtube")
+    (sentence,) = segments.data.segments
+    assert isinstance(sentence, LiveTranscriptSegment) and (sentence.seq, sentence.text) == (1, "Good evening.")
+
+    ended = delivered("youtube_live_transcribe.ended", {
+        "session_id": "s1", "platform": "youtube", "status": "ended", "end_reason": "live_ended", "error": None,
+        "duration_seconds": 600.0, "segments_count": 120, "ended_at": "2026-12-07T12:17:21.000Z",
+    })
+    assert isinstance(ended, LiveTranscriptionWebhookEvent)
+    assert (ended.data.platform, ended.data.status, ended.data.end_reason, ended.data.segments_count) == (
+        "youtube", "ended", "live_ended", 120)
+    assert ended.data.ended_at == datetime(2026, 12, 7, 12, 17, 21, tzinfo=timezone.utc)
+
+    # TikTok's events carry their platform too.
+    tiktok = delivered("tiktok_live_transcribe.segments", {"session_id": "s2", "platform": "tiktok", "segments": []})
+    assert isinstance(tiktok, LiveTranscriptionWebhookEvent) and tiktok.data.platform == "tiktok"
 
 
 def test_construct_webhook_event_verifies_before_parsing():

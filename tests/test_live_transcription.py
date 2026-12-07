@@ -1,6 +1,6 @@
-"""Unit tests for TikTok LIVE transcription: sessions, the event stream, polling.
+"""Unit tests for LIVE transcription, TikTok then YouTube: sessions, the event stream, polling.
 
-Mocked HTTP, no API key needed. The two tests at the end talk to a small
+Mocked HTTP, no API key needed. The two "real stream" tests talk to a small
 server on 127.0.0.1 to read a real chunked stream that is cut and resumed.
 """
 
@@ -46,7 +46,16 @@ from vidnavigator.models import (
     LiveTranscriptSegment,
 )
 
-from .helpers import LIVE_SESSION_ID as SID, live_page, live_segment, live_session, sse
+from .helpers import (
+    LIVE_SESSION_ID as SID,
+    YOUTUBE_CHANNEL_ID,
+    YOUTUBE_VIDEO_ID,
+    live_page,
+    live_segment,
+    live_session,
+    sse,
+    youtube_live_session,
+)
 
 BASE = "https://api.test/v1"
 OTHER = "9a1b2c3d-0000-4000-8000-000000000001"
@@ -88,6 +97,7 @@ def test_start_by_room_id_sends_every_option_and_parses_the_session(client):
     session = resp.data.session
     assert isinstance(session, LiveTranscriptionSession)
     assert (session.id, session.status, session.is_active, session.is_finished) == (SID, "starting", True, False)
+    assert session.platform == "tiktok"
     assert (session.room.id, session.room.url) == ("7705498471838665494", "https://www.tiktok.com/@streamer/live")
     assert (session.room.author.unique_id, session.room.author.nickname) == ("streamer", "Streamer")
     assert session.created_at == datetime(2026, 12, 3, 11, 18, 20, tzinfo=timezone.utc)
@@ -1287,3 +1297,458 @@ def test_real_stream_cut_and_resumed_async(async_sleeps):
         events = run(go(server.base_url))
         check_real_stream(events, server)
     assert async_sleeps == [0.02, 0.02, 0.02]
+
+
+# ---------------------------------------------------------------------------
+# YouTube LIVE transcription: the same sessions and events, on the /youtube/live/transcribe paths
+# ---------------------------------------------------------------------------
+
+YT_PATH = "/youtube/live/transcribe"
+YT_EVENTS_PATH = f"{YT_PATH}/events"
+YT_STREAM_PATH = f"/v1{YT_EVENTS_PATH}"
+YT_SESSION_PATH = f"/v1{YT_PATH}/{SID}"
+YT_WATCH_URL = f"https://www.youtube.com/watch?v={YOUTUBE_VIDEO_ID}"
+
+
+def yt_started(session_id=SID):
+    return {"status": "success", "data": {
+        "session": youtube_live_session("starting", session_id=session_id),
+        "events_url": f"/v1{YT_EVENTS_PATH}?session_id={session_id}",
+        "check_status_url": f"/v1{YT_PATH}/{session_id}",
+    }}
+
+
+def yt_event(name, event_id, session_id=SID, **data):
+    return sse(name, {"session_id": session_id, "platform": "youtube", **data}, event_id)
+
+
+def yt_final(event_id, seq, session_id=SID):
+    return sse("final", {"session_id": session_id, "platform": "youtube", **live_segment(seq)}, event_id)
+
+
+def yt_ended(event_id, session_id=SID):
+    return yt_event("ended", event_id, session_id, status="ended", end_reason="live_ended", error=None,
+                    duration_seconds=3540.5, segments_count=2, ended_at="2026-12-07T12:17:21.000Z")
+
+
+def test_youtube_start_by_video_id_sends_every_option_and_parses_the_session(client):
+    with patch.object(client, "_request", return_value=yt_started()) as req:
+        resp = client.start_youtube_live_transcription(
+            video_id=YOUTUBE_VIDEO_ID, language="en", max_duration_minutes=240, include_partials=True,
+            include_speakers=True, webhook_url="https://example.com/hooks/vidnavigator",
+        )
+    assert isinstance(resp, LiveTranscriptionStartResponse)
+    session = resp.data.session
+    assert isinstance(session, LiveTranscriptionSession)
+    assert (session.id, session.platform, session.status, session.is_active) == (SID, "youtube", "starting", True)
+    # The same `room` object: the live video, its channel as the author.
+    assert (session.room.id, session.room.url, session.room.title) == (YOUTUBE_VIDEO_ID, YT_WATCH_URL, "Live news")
+    assert (session.room.author.unique_id, session.room.author.nickname) == (YOUTUBE_CHANNEL_ID, "News Channel")
+    assert resp.data.events_url == f"/v1/youtube/live/transcribe/events?session_id={SID}"
+    assert resp.data.check_status_url == f"/v1/youtube/live/transcribe/{SID}"
+    req.assert_called_once_with(
+        "POST", "/youtube/live/transcribe",
+        json_body={
+            "video_id": YOUTUBE_VIDEO_ID, "language": "en", "max_duration_minutes": 240,
+            "include_partials": True, "include_speakers": True,
+            "webhook_url": "https://example.com/hooks/vidnavigator",
+        },
+        min_timeout=120.0,
+    )
+
+
+@pytest.mark.parametrize("target", [
+    {"video_id": YOUTUBE_VIDEO_ID},
+    {"url": f"https://youtu.be/{YOUTUBE_VIDEO_ID}"},
+    {"url": "https://www.youtube.com/@newschannel/live"},
+    {"channel": "@newschannel"},
+    {"channel": YOUTUBE_CHANNEL_ID},
+])
+def test_youtube_start_sends_only_what_was_given(client, target):
+    with patch.object(client, "_request", return_value=yt_started()) as req:
+        client.start_youtube_live_transcription(**target)
+    assert req.call_args[1]["json_body"] == target
+
+
+@pytest.mark.parametrize("kwargs", [
+    {},
+    {"language": "en"},
+    {"video_id": "", "url": None},
+    {"video_id": YOUTUBE_VIDEO_ID, "url": YT_WATCH_URL},
+    {"url": "https://www.youtube.com/@newschannel", "channel": "@newschannel"},
+    {"video_id": YOUTUBE_VIDEO_ID, "channel": "@newschannel"},
+    {"video_id": YOUTUBE_VIDEO_ID, "url": YT_WATCH_URL, "channel": "@newschannel"},
+])
+def test_youtube_start_needs_exactly_one_of_video_id_url_or_channel(client, kwargs):
+    with patch.object(client, "_request") as req:
+        with pytest.raises(ValueError, match="Pass exactly one of video_id, url or channel"):
+            client.start_youtube_live_transcription(**kwargs)
+    req.assert_not_called()
+
+
+def test_youtube_start_takes_its_target_by_name_only(client):
+    with patch.object(client, "_request") as req:
+        with pytest.raises(TypeError):
+            client.start_youtube_live_transcription(YOUTUBE_VIDEO_ID)
+    req.assert_not_called()
+
+
+def test_tiktok_targets_keep_their_own_message(client):
+    # The check is shared between the platforms; each names its own arguments.
+    with patch.object(client, "_request") as req:
+        with pytest.raises(ValueError, match="Pass exactly one of room_id, username or url"):
+            client.start_tiktok_live_transcription()
+        with pytest.raises(ValueError, match="Pass exactly one of room_id, username or url"):
+            client.get_tiktok_live_room(room_id="1", url="https://www.tiktok.com/@a/live")
+    req.assert_not_called()
+
+
+@pytest.mark.parametrize("status_code", [201, 200])
+def test_youtube_start_over_http_waits_for_the_lookup(client, status_code):
+    # 201: started. 200: the organization already transcribes this live, the running session comes back.
+    with patch.object(client.session, "request", return_value=Ok(yt_started(), status_code)) as send:
+        resp = client.start_youtube_live_transcription(channel="@newschannel")
+    assert (resp.data.session.id, resp.data.session.platform) == (SID, "youtube")
+    assert send.call_args[0] == ("POST", "https://api.vidnavigator.com/v1/youtube/live/transcribe")
+    assert send.call_args[1]["json"] == {"channel": "@newschannel"}
+    assert send.call_args[1]["timeout"] == 120.0  # the live is looked up first: up to two minutes
+
+
+def test_youtube_list_get_and_stop_use_the_youtube_paths(client):
+    listed = {"status": "success", "data": {"sessions": [
+        youtube_live_session(), youtube_live_session("ended", session_id=OTHER)]}}
+    page = live_page([live_segment(58, speaker="A")], after_seq=57, has_more=True,
+                     partial={"text": "And then", "start": 61.2}, session=youtube_live_session)
+    stopped = {"status": "success", "data": {"session": youtube_live_session(stop_requested=True)}}
+    answers = [listed, listed, page, live_page([], session=youtube_live_session), stopped]
+    with patch.object(client, "_request", side_effect=answers) as req:
+        active = client.list_youtube_live_transcriptions()
+        everything = client.list_youtube_live_transcriptions("all")
+        resp = client.get_youtube_live_transcription(SID, 57, 2)
+        client.get_youtube_live_transcription(SID)
+        stop = client.stop_youtube_live_transcription(SID)
+
+    assert isinstance(active, LiveTranscriptionListResponse)
+    assert [(s.id, s.platform) for s in everything.data.sessions] == [(SID, "youtube"), (OTHER, "youtube")]
+    assert everything.data.sessions[1].is_finished
+    assert isinstance(resp, LiveTranscriptionResponse) and resp.data.session.platform == "youtube"
+    assert (resp.data.segments[0].seq, resp.data.segments[0].speaker, resp.data.partial.text) == (58, "A", "And then")
+    assert (resp.data.pagination.next_after_seq, resp.data.pagination.has_more) == (58, True)
+    assert isinstance(stop, LiveTranscriptionStopResponse) and stop.data.session.stop_requested is True
+    assert [(c[0], c[1]) for c in req.call_args_list] == [
+        (("GET", "/youtube/live/transcribe"), {"params": {"status": "active"}}),
+        (("GET", "/youtube/live/transcribe"), {"params": {"status": "all"}}),
+        (("GET", f"/youtube/live/transcribe/{SID}"), {"params": {"after_seq": 57, "limit": 2}}),
+        (("GET", f"/youtube/live/transcribe/{SID}"), {"params": {"after_seq": 0}}),
+        (("DELETE", f"/youtube/live/transcribe/{SID}"), {}),
+    ]
+
+
+def test_youtube_get_and_stop_need_a_session_id(client):
+    with patch.object(client, "_request") as req:
+        with pytest.raises(ValueError, match="session_id"):
+            client.get_youtube_live_transcription("")
+        with pytest.raises(ValueError, match="session_id"):
+            client.stop_youtube_live_transcription(None)
+    req.assert_not_called()
+
+
+# The codes of `POST /youtube/live/transcribe` in the spec, and the 400 codes the API names.
+YOUTUBE_ERRORS = [
+    (400, "invalid_video_id", BadRequestError),
+    (400, "invalid_url", BadRequestError),
+    (400, "invalid_channel", BadRequestError),
+    (401, "invalid_api_key", AuthenticationError),
+    (402, "insufficient_credits", InsufficientCreditsError),
+    (403, "access_denied", AccessDeniedError),
+    (403, "insufficient_scope", AccessDeniedError),
+    (404, "live_not_found", NotFoundError),
+    (409, "live_ended", LiveEndedError),
+    (429, "too_many_active_sessions", TooManyActiveSessionsError),
+    (429, "rate_limit_exceeded", RateLimitExceededError),
+    (500, "internal_error", ServerError),
+    (502, "live_unavailable", ServerError),
+    (503, "system_overload", SystemOverloadError),
+    (503, "service_unavailable", SystemOverloadError),
+]
+
+
+@pytest.mark.parametrize("status_code, code, exc_cls", YOUTUBE_ERRORS)
+def test_youtube_error_codes_sync(client, status_code, code, exc_cls):
+    with patch.object(client.session, "request", return_value=Ok(api_error(code), status_code)):
+        with pytest.raises(exc_cls) as exc_info:
+            client.start_youtube_live_transcription(video_id=YOUTUBE_VIDEO_ID)
+    assert type(exc_info.value) is exc_cls
+    assert (exc_info.value.status_code, exc_info.value.error_code) == (status_code, code)
+    assert exc_info.value.message == "No."
+
+
+@pytest.mark.parametrize("status_code, code, exc_cls", YOUTUBE_ERRORS)
+def test_youtube_error_codes_async(status_code, code, exc_cls):
+    api = Api().on("POST", f"/v1{YT_PATH}", (status_code, api_error(code)))
+
+    async def go():
+        async with make_client(api) as client:
+            await client.start_youtube_live_transcription(video_id=YOUTUBE_VIDEO_ID)
+
+    with pytest.raises(exc_cls) as exc_info:
+        run(go())
+    assert type(exc_info.value) is exc_cls
+    assert (exc_info.value.status_code, exc_info.value.error_code) == (status_code, code)
+
+
+def test_youtube_session_errors(client):
+    # A TikTok session asked on the YouTube paths is unknown there, like any other id.
+    with patch.object(client.session, "request", return_value=Ok(api_error("session_not_found"), 404)):
+        for ask in (lambda: client.get_youtube_live_transcription(SID),
+                    lambda: client.stop_youtube_live_transcription(SID)):
+            with pytest.raises(NotFoundError) as exc_info:
+                ask()
+            assert exc_info.value.error_code == "session_not_found"
+    with patch.object(client.session, "request", return_value=Ok(api_error("access_denied"), 403)):
+        with pytest.raises(AccessDeniedError):
+            client.list_youtube_live_transcriptions()
+
+
+def test_youtube_stream_reads_the_youtube_path_and_says_the_platform(client, sleeps):
+    response = FakeStream(
+        b"retry: 3000\nid: 4819\n\n",
+        yt_event("started", 4820, status="listening", started_at="2026-12-07T11:18:21.250Z"),
+        sse("partial", {"session_id": SID, "platform": "youtube", "text": "Breaking", "start": 1.0}),
+        yt_final(4821, 1),
+        yt_ended(4822),
+        yt_final(4823, 2),
+    )
+    with patch.object(client.session, "request", side_effect=[response]) as send:
+        events = list(client.stream_youtube_live_transcription_events(SID))
+
+    assert all(isinstance(e, LiveTranscriptionEvent) for e in events)
+    assert [(e.event, e.id, e.session_id, e.platform) for e in events] == [
+        ("started", 4820, SID, "youtube"), ("partial", None, SID, "youtube"),
+        ("final", 4821, SID, "youtube"), ("ended", 4822, SID, "youtube")]
+    assert events[1].partial.text == "Breaking"
+    assert (events[2].segment.seq, events[2].segment.text) == (1, "Sentence 1.")
+    assert events[3].data["end_reason"] == "live_ended"
+    send.assert_called_once()
+    assert send.call_args[0] == ("GET", "https://api.vidnavigator.com/v1/youtube/live/transcribe/events")
+    kwargs = send.call_args[1]
+    assert kwargs["params"] == {"session_id": SID}
+    assert kwargs["headers"] == {"Accept": "text/event-stream", "Cache-Control": "no-cache"}
+    assert kwargs["stream"] is True and kwargs["timeout"] == (30, 60.0)
+    assert response.closed and sleeps == []
+
+
+def test_youtube_stream_resumes_over_ids_that_skip_numbers(client, sleeps):
+    # Event ids are numbered per organization, TikTok and YouTube together: the YouTube stream
+    # skips the ids of TikTok events, and resumes after the last id it received all the same.
+    broken = FakeStream(yt_final(10, 1), error=requests.exceptions.ChunkedEncodingError("Connection broken"))
+    resumed = FakeStream(b"retry: 3000\n\n", yt_final(14, 2), yt_ended(17))
+    with patch.object(client.session, "request", side_effect=[broken, resumed]) as send:
+        events = list(client.stream_youtube_live_transcription_events(SID, after=0))
+
+    assert [(e.event, e.id) for e in events] == [("final", 10), ("final", 14), ("ended", 17)]
+    first, second = send.call_args_list
+    assert first[0] == second[0] == ("GET", "https://api.vidnavigator.com/v1/youtube/live/transcribe/events")
+    assert first[1]["params"] == {"session_id": SID, "after": 0} and "Last-Event-ID" not in first[1]["headers"]
+    assert second[1]["params"] == {"session_id": SID} and second[1]["headers"]["Last-Event-ID"] == "10"
+    assert broken.closed and resumed.closed
+    assert sleeps == [1.0]
+
+
+def test_youtube_stream_of_every_youtube_session(client, sleeps):
+    response = FakeStream(yt_final(1, 1), yt_ended(2), yt_final(3, 1, OTHER), yt_final(4, 2, OTHER))
+    with patch.object(client.session, "request", side_effect=[response]) as send:
+        events = client.stream_youtube_live_transcription_events()
+        with contextlib.closing(events):
+            got = [next(events) for _ in range(3)]
+            assert not response.closed
+    assert [(e.id, e.session_id, e.platform) for e in got] == [
+        (1, SID, "youtube"), (2, SID, "youtube"), (3, OTHER, "youtube")]
+    assert send.call_args[1]["params"] == {}
+    assert response.closed
+    with pytest.raises(StopIteration):
+        next(events)
+
+
+@pytest.mark.parametrize("status, code, exc_cls", [
+    (401, "invalid_api_key", AuthenticationError),
+    (403, "insufficient_scope", AccessDeniedError),
+    (404, "session_not_found", NotFoundError),
+])
+def test_youtube_stream_raises_at_connect_time_and_does_not_try_again(client, sleeps, status, code, exc_cls):
+    with patch.object(client.session, "request", side_effect=[refused(status, code)]) as send:
+        with pytest.raises(exc_cls) as exc_info:
+            next(client.stream_youtube_live_transcription_events(SID))
+    assert exc_info.value.error_code == code
+    send.assert_called_once()
+    assert sleeps == []
+
+
+def test_youtube_stream_refuses_an_after_that_is_not_an_event_id(client, sleeps):
+    with patch.object(client.session, "request") as send:
+        with pytest.raises(ValueError, match="after"):
+            next(client.stream_youtube_live_transcription_events(SID, after=-1))
+    send.assert_not_called()
+
+
+def test_tiktok_stream_events_say_their_platform(client, sleeps):
+    response = FakeStream(
+        sse("final", {"session_id": SID, "platform": "tiktok", **live_segment(1)}, 1),
+        sse("final", {"session_id": SID, "platform": 5, **live_segment(2)}, 2),  # not a name: left out
+        ended(3),                                                                  # no platform at all
+    )
+    with patch.object(client.session, "request", side_effect=[response]) as send:
+        events = list(client.stream_tiktok_live_transcription_events(SID))
+    assert [(e.id, e.platform) for e in events] == [(1, "tiktok"), (2, None), (3, None)]
+    assert send.call_args[0] == ("GET", f"https://api.vidnavigator.com/v1{EVENTS_PATH}")
+
+
+def test_youtube_iter_segments_polls_the_youtube_session_until_it_is_over(client, sleeps):
+    pages = [
+        live_page([live_segment(1), live_segment(2)], has_more=True, session=youtube_live_session),
+        live_page([], after_seq=2, session=youtube_live_session),
+        live_page([live_segment(3)], status="ended", after_seq=2, session=youtube_live_session),
+    ]
+    with patch.object(client, "_request", side_effect=pages) as req:
+        segments = list(client.iter_youtube_live_transcription_segments(SID, poll_interval=5))
+    assert all(isinstance(s, LiveTranscriptSegment) for s in segments)
+    assert [s.seq for s in segments] == [1, 2, 3]
+    assert [c[0] for c in req.call_args_list] == [("GET", f"/youtube/live/transcribe/{SID}")] * 3
+    assert [c[1]["params"] for c in req.call_args_list] == [{"after_seq": n, "limit": 500} for n in (0, 2, 2)]
+    assert sleeps == [5]
+
+
+def test_async_youtube_start_list_get_stop():
+    api = (Api()
+           .on("POST", f"/v1{YT_PATH}", (201, yt_started()))
+           .on("GET", f"/v1{YT_PATH}", {"status": "success", "data": {"sessions": [youtube_live_session()]}})
+           .on("GET", YT_SESSION_PATH, live_page([live_segment(58)], after_seq=57, session=youtube_live_session))
+           .on("DELETE", YT_SESSION_PATH, {"status": "success", "data": {"session": youtube_live_session("ended")}}))
+
+    async def go():
+        async with make_client(api) as client:
+            return (
+                await client.start_youtube_live_transcription(
+                    url=YT_WATCH_URL, language="fr", max_duration_minutes=30, include_partials=False,
+                    include_speakers=True, webhook_url="https://example.com/hook"),
+                await client.list_youtube_live_transcriptions("all"),
+                await client.get_youtube_live_transcription(SID, 57, 100),
+                await client.stop_youtube_live_transcription(SID),
+            )
+
+    new, listed, page, stopped = run(go())
+    assert isinstance(new, LiveTranscriptionStartResponse)
+    assert (new.data.session.platform, new.data.session.room.id) == ("youtube", YOUTUBE_VIDEO_ID)
+    assert isinstance(listed, LiveTranscriptionListResponse) and listed.data.sessions[0].platform == "youtube"
+    assert isinstance(page, LiveTranscriptionResponse) and page.data.segments[0].seq == 58
+    assert isinstance(stopped, LiveTranscriptionStopResponse) and stopped.data.session.end_reason == "stopped"
+
+    start, list_, get, stop = api.requests
+    assert json.loads(start.content) == {
+        "url": YT_WATCH_URL, "language": "fr", "max_duration_minutes": 30, "include_partials": False,
+        "include_speakers": True, "webhook_url": "https://example.com/hook"}
+    assert start.extensions["timeout"]["read"] == 120.0
+    assert start.headers["X-API-Key"] == "test_key"
+    assert (list_.url.path, dict(list_.url.params)) == (f"/v1{YT_PATH}", {"status": "all"})
+    assert (get.url.path, dict(get.url.params)) == (YT_SESSION_PATH, {"after_seq": "57", "limit": "100"})
+    assert (stop.method, stop.url.path) == ("DELETE", YT_SESSION_PATH)
+
+
+def test_async_youtube_start_needs_exactly_one_target():
+    api = Api()
+
+    async def go():
+        async with make_client(api) as client:
+            await client.start_youtube_live_transcription(video_id=YOUTUBE_VIDEO_ID, channel="@newschannel")
+
+    with pytest.raises(ValueError, match="exactly one of video_id, url or channel"):
+        run(go())
+    assert api.requests == []
+
+
+def collect_youtube(api, session_id=SID, **kwargs):
+    async def go():
+        async with make_client(api) as client:
+            events = client.stream_youtube_live_transcription_events(session_id, **kwargs)
+            try:
+                return [e async for e in events]
+            finally:
+                await events.aclose()
+
+    return run(go())
+
+
+def test_async_youtube_stream_reads_the_youtube_path_and_resumes(async_sleeps):
+    api = Api().on(
+        "GET", YT_STREAM_PATH,
+        event_stream(yt_final(10, 1), error=httpx.ReadError("reset")),
+        event_stream(b"retry: 3000\n\n", yt_final(14, 2), yt_ended(17)),
+    )
+    events = collect_youtube(api, after=0)
+    assert [(e.event, e.id, e.platform) for e in events] == [
+        ("final", 10, "youtube"), ("final", 14, "youtube"), ("ended", 17, "youtube")]
+    first, second = api.requests
+    assert first.url.path == second.url.path == YT_STREAM_PATH
+    assert dict(first.url.params) == {"session_id": SID, "after": "0"} and "Last-Event-ID" not in first.headers
+    assert dict(second.url.params) == {"session_id": SID} and second.headers["Last-Event-ID"] == "10"
+    assert async_sleeps == [1.0]
+
+
+def test_async_youtube_stream_raises_at_connect_time(async_sleeps):
+    api = Api().on("GET", YT_STREAM_PATH, (404, api_error("session_not_found")))
+    with pytest.raises(NotFoundError):
+        collect_youtube(api)
+    assert len(api.requests) == 1 and async_sleeps == []
+
+
+def test_async_youtube_closing_the_generator_closes_the_connection(async_sleeps):
+    body = Body(yt_final(1, 1), yt_final(2, 2), yt_final(3, 3))
+    api = Api().on("GET", YT_STREAM_PATH, httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                                         stream=body))
+
+    async def go():
+        async with make_client(api) as client:
+            events = client.stream_youtube_live_transcription_events(SID)
+            first = await events.__anext__()
+            open_while_reading = not body.closed
+            await events.aclose()
+            with pytest.raises(StopAsyncIteration):
+                await events.__anext__()
+            return first, open_while_reading
+
+    first, open_while_reading = run(go())
+    assert (first.id, first.platform) == (1, "youtube") and open_while_reading
+    assert body.closed and body.read == 1
+    assert len(api.requests) == 1
+
+
+def test_async_youtube_iter_segments(async_sleeps):
+    api = Api().on("GET", YT_SESSION_PATH,
+                   live_page([live_segment(1)], session=youtube_live_session),
+                   live_page([live_segment(2)], status="ended", after_seq=1, session=youtube_live_session))
+
+    async def go():
+        async with make_client(api) as client:
+            return [s async for s in client.iter_youtube_live_transcription_segments(SID, poll_interval=4)]
+
+    assert [s.seq for s in run(go())] == [1, 2]
+    assert [dict(r.url.params) for r in api.requests] == [
+        {"after_seq": "0", "limit": "500"}, {"after_seq": "1", "limit": "500"}]
+    assert async_sleeps == [4]
+
+
+def test_async_iter_segments_closed_early_stops_polling(async_sleeps):
+    api = Api().on("GET", YT_SESSION_PATH, live_page([live_segment(1), live_segment(2)], has_more=True,
+                                                     session=youtube_live_session))
+
+    async def go():
+        async with make_client(api) as client:
+            segments = client.iter_youtube_live_transcription_segments(SID)
+            first = await segments.__anext__()
+            await segments.aclose()
+            with pytest.raises(StopAsyncIteration):
+                await segments.__anext__()
+            return first
+
+    assert run(go()).seq == 1
+    assert len(api.requests) == 1 and async_sleeps == []

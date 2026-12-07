@@ -13,7 +13,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis (`analyze=True`)](#search-youtube)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -32,7 +32,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
-| TikTok LIVE transcription in real time | Yes | -- |
+| TikTok and YouTube LIVE transcription in real time | Yes | -- |
 | Tweet claim analysis | Yes | -- |
 | Background jobs for long media, with optional signed webhooks | Yes | -- |
 
@@ -139,6 +139,7 @@ for scene in resp.data.scenes:
 | Find TikTok LIVE rooms broadcasting now, with their stream URLs | `search_tiktok_live` | when the job finishes |
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
+| Transcribe a YouTube live while it is on air | `start_youtube_live_transcription`, then `stream_youtube_live_transcription_events` | each sentence as it is said |
 | Search YouTube: its own results, without AI, page by page | `search_youtube` | immediately |
 | Find YouTube videos about a topic, ranked by an AI analysis of their transcripts | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
@@ -997,7 +998,8 @@ def vidnavigator_webhook():
 | `tiktok_profile.completed` / `tiktok_profile.failed` | A profile scrape finishes |
 | `tiktok_search.completed` / `tiktok_search.failed` | A keyword search finishes |
 | `tiktok_live_search.completed` / `tiktok_live_search.failed` | A LIVE search finishes |
-| `tiktok_live_transcribe.segments` / `tiktok_live_transcribe.ended` | A [LIVE transcription](#tiktok-live-transcription) started with a `webhook_url` has new final sentences, or is over. The event is a `LiveTranscriptionWebhookEvent`: `event.data.session_id`, `event.data.segments` |
+| `tiktok_live_transcribe.segments` / `tiktok_live_transcribe.ended` | A [LIVE transcription](#tiktok-live-transcription) started with a `webhook_url` has new final sentences, or is over. The event is a `LiveTranscriptionWebhookEvent`: `event.data.session_id`, `event.data.platform`, `event.data.segments` |
+| `youtube_live_transcribe.segments` / `youtube_live_transcribe.ended` | The same for a [YouTube LIVE transcription](#youtube-live-transcription) |
 
 `construct_webhook_event` rejects deliveries whose timestamp is more than 5 minutes from the current time. Change the window with `tolerance_seconds=` (or pass `None` to skip the check). To verify without parsing, use `verify_webhook_signature(body, header, secret)`, which raises the same `WebhookSignatureError`.
 
@@ -1329,14 +1331,14 @@ for event in client.stream_tiktok_live_transcription_events(session.id, after=0)
 
 Pass exactly one of `room_id`, `username` or `url`. Starting a session on a room your organization already transcribes returns the running session, not a second one.
 
-**The event stream.** `stream_tiktok_live_transcription_events(session_id)` is a generator of `LiveTranscriptionEvent` (`event`, `id`, `session_id`, `data`):
+**The event stream.** `stream_tiktok_live_transcription_events(session_id)` is a generator of `LiveTranscriptionEvent` (`event`, `id`, `session_id`, `platform`, `data`):
 
 - `"started"`: the session starts listening.
 - `"final"`: a sentence is complete and will not change. `event.segment` is a `LiveTranscriptSegment`: `seq` (from 1, without gaps), `start` and `end` in seconds from the start of the session, `text`, `language`, `speaker` and `timestamp`.
 - `"partial"`: the sentence being said changed (sessions started with `include_partials`). `event.partial` has its `text` and `start`.
 - `"ended"`: the session is over. `event.data` has `status`, `end_reason`, `error`, `duration_seconds` and `segments_count`.
 
-With a `session_id` the generator ends by itself after that session's `ended` event. Without one, it carries the events of every session of your organization over a single connection, until you close it. When the connection is cut, the SDK connects again and resumes after the last event it received, so no final sentence is lost; pass `reconnect=False` to handle that yourself. `after=<event id>` resumes after an event you kept (`0`: every event still kept, so what was said before you connected comes too); without it the stream starts with the events to come, and for a session that is already over with its `ended` event, so the loop ends at once. Close the generator (`events.close()`, or `contextlib.closing`) to close the connection.
+With a `session_id` the generator ends by itself after that session's `ended` event. Without one, it carries the events of every TikTok session of your organization over a single connection, until you close it. When the connection is cut, the SDK connects again and resumes after the last event it received, so no final sentence is lost; pass `reconnect=False` to handle that yourself. `after=<event id>` resumes after an event you kept (`0`: every event still kept, so what was said before you connected comes too); without it the stream starts with the events to come, and for a session that is already over with its `ended` event, so the loop ends at once. Close the generator (`events.close()`, or `contextlib.closing`) to close the connection.
 
 **Polling instead.** `get_tiktok_live_transcription(session_id, after_seq)` returns the session and the final sentences after `after_seq`; `iter_tiktok_live_transcription_segments(session_id)` does the loop and yields every sentence until the session is over:
 
@@ -1353,6 +1355,41 @@ print(state.status, state.end_reason, state.duration_seconds)  # "ended" "live_e
 A LIVE that is not on air raises `LiveEndedError`; a room or account that does not exist raises `NotFoundError` (`live_not_found`), as does an unknown session (`session_not_found`). `SystemOverloadError` means the service cannot take one more room right now: nothing was started, retry after `exc.retry_after_seconds`. `TooManyActiveSessionsError` means your organization already transcribes as many rooms at once as it may: stop a session or wait for one to end. `AccessDeniedError` means the plan does not include LIVE transcription.
 
 How long sessions and sentences are kept, the limits and the prices: see the [documentation](https://docs.vidnavigator.com).
+
+---
+
+## YouTube LIVE Transcription
+
+`start_youtube_live_transcription` transcribes what is said in a YouTube live, as it is said: the same sessions, events and options as [TikTok LIVE transcription](#tiktok-live-transcription), on YouTube's own paths. Identify the live by `video_id`, by `url`, or by `channel` (the live it broadcasts now).
+
+```python
+started = client.start_youtube_live_transcription(channel="@newschannel", language="en")
+session = started.data.session
+print(session.platform, session.room.id, session.room.author.nickname)  # youtube n6IyJ5RNt9I News Channel
+
+for event in client.stream_youtube_live_transcription_events(session.id, after=0):
+    if event.event == "final":
+        print(f"[{event.segment.start:.1f}s] {event.segment.text}")
+    elif event.event == "ended":
+        print("over:", event.data["end_reason"])
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `video_id` | `str` | The ID of a video that is live now, e.g. the `id` of a [live broadcast](#live-broadcasts) |
+| `url` | `str` | The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`, its `/live` page, `https://www.youtube.com/channel/UC...`): its live now |
+| `channel` | `str` | A channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts now |
+| `language`, `max_duration_minutes`, `include_partials`, `include_speakers`, `webhook_url` | | As for [TikTok](#tiktok-live-transcription) |
+
+Pass exactly one of `video_id`, `url` or `channel`, by name: otherwise `ValueError` is raised before anything is sent. Starting a session on a live your organization already transcribes returns the running session, not a second one.
+
+- **The session** is the same `LiveTranscriptionSession`, with `platform == "youtube"`. Its `room` is the live video: `room.id` the video ID, `room.url` its watch URL, `room.author.unique_id` the channel ID (`UC...`), `room.author.nickname` the channel's name.
+- **The other methods** work as TikTok's: `stream_youtube_live_transcription_events`, `iter_youtube_live_transcription_segments`, `get_youtube_live_transcription`, `list_youtube_live_transcriptions` and `stop_youtube_live_transcription`, on both clients. Every session and every event has `platform`.
+- **Each platform has its own paths.** The YouTube methods see YouTube sessions only: a TikTok session's id raises `NotFoundError` there, and the YouTube event stream carries YouTube sessions only. Event ids are numbered across both platforms, so the ids of one stream can skip numbers; the SDK resumes after the last id it received all the same.
+- **Timing.** YouTube sends a live's sound in pieces of a few seconds: a final sentence typically comes five to ten seconds after it was said.
+- **Webhooks.** A session started with a `webhook_url` sends `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`; `construct_webhook_event` returns them as a `LiveTranscriptionWebhookEvent`.
+
+A video that is not live now (ended, not started yet, or not a live) raises `LiveEndedError`; a video that does not exist or is private, or a channel that does not exist or is not live now, raises `NotFoundError` (`live_not_found`). When YouTube does not serve the live or its sound (a live for members only or restricted by age, for example), `ServerError` is raised (502, `live_unavailable`). `TooManyActiveSessionsError`, `SystemOverloadError` and `AccessDeniedError` mean what they mean for TikTok; the number of LIVEs transcribed at once counts TikTok and YouTube together.
 
 ---
 
@@ -1608,7 +1645,7 @@ if usage.usage:
         print(f"Scene analysis hours: {usage.usage.scene_analysis_hour.used}")
 ```
 
-`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`. `usage.usage.live_transcription_hour` (unit `"hours"`) counts the hours of TikTok LIVE transcribed.
+`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`. `usage.usage.live_transcription_hour` (unit `"hours"`) counts the hours of TikTok and YouTube LIVE transcribed.
 
 ---
 
@@ -1638,14 +1675,14 @@ except VidNavigatorError as exc:
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
 | `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id`, or a YouTube channel that does not exist (`channel_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
-| `LiveEndedError` | 409 | A [LIVE transcription](#tiktok-live-transcription) asked on a LIVE that is not on air (`live_ended`) |
+| `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
-| `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVE rooms at once as it may (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
+| `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1712,9 +1749,13 @@ One client can be reused for any number of calls. If you use threads, create one
 | `RateLimitExceeded` | `RateLimitExceededError` |
 | `JobTimeoutError` | `TaskTimeoutError` |
 | `vidnavigator.models.ExtractionTokenUsage` | `vidnavigator.models.UsageBlock` |
+| The 402 code `limit_exceeded` read as `InsufficientCreditsError` | Nothing: the API sends `insufficient_credits` since November 2026 (another 402 still raises `PaymentRequiredError`) |
+| `usage.prompt_tokens`, `usage.completion_tokens` and `usage.total_tokens` on the `UsageBlock` | `usage.analysis_tokens` (`prompt_tokens`, `completion_tokens`, `total_tokens`), read from the `analysis_request` charge. The API no longer sent the flat copies |
 | `task.data.error_message` on TikTok profile, search and LIVE search tasks | `task.data.error` (`error`, `message`, `http_status`), or let `job.result()` raise |
 | `get_usage().data.usage.video_transcripts`, `youtube_transcripts`, `video_searches`, `video_analyses`, `video_scene_analyses` and `video_uploads` | The counters per meter: `standard_request`, `residential_request`, `search_request`, `analysis_request`, `transcription_hour`, `watch_hour`... The API no longer sent the old ones |
 
+- **[YouTube LIVE transcription](#youtube-live-transcription):** `start_youtube_live_transcription` (by `video_id`, `url` or `channel`) transcribes a YouTube live as it is said, with the same sessions, events and options as TikTok's. With it come `list_youtube_live_transcriptions`, `get_youtube_live_transcription`, `stop_youtube_live_transcription`, `stream_youtube_live_transcription_events` and `iter_youtube_live_transcription_segments`, on both clients, and the webhook events `youtube_live_transcribe.segments` and `youtube_live_transcribe.ended`.
+- **`platform`** (`"tiktok"` or `"youtube"`) on `LiveTranscriptionSession`, `LiveTranscriptionEvent` and the `data` of `LiveTranscriptionWebhookEvent`. The TikTok methods do not change; their list and their event stream carry TikTok sessions only, as the API now serves them.
 - 4.0.0 also brings the changes of [3.7.0](#whats-new-in-370), which was not published on its own.
 
 **Migration:** code that used `search_youtube()` for the AI analysis must now pass `analyze=True`.
@@ -1769,7 +1810,7 @@ A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` 
 ## What's new in 3.1.0
 
 - **The same error classes as the JavaScript SDK.** Running out of credits raises `InsufficientCreditsError`, a `PaymentRequiredError`, so `except PaymentRequiredError` keeps working. `RateLimitExceeded` and `JobTimeoutError` are now `RateLimitExceededError` and `TaskTimeoutError`, as in JavaScript; the former names worked until 4.0.0.
-- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raise `InsufficientCreditsError`; `exc.error_code` carries the code the API sent.
+- **The API's code for "not enough credits" is now `insufficient_credits`** (it was `limit_exceeded`). Both raised `InsufficientCreditsError` until 4.0.0, which reads `insufficient_credits` only; `exc.error_code` carries the code the API sent.
 
 ## What's new in 3.0.2
 
