@@ -756,6 +756,10 @@ class AsyncVidNavigatorClient:
         upload_date: Optional[str] = None,
         focus: Optional[str] = None,
         include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
         cursor: Optional[str] = None,
         include_usage: bool = False,
     ) -> models.YouTubeSearchListResponse:
@@ -770,6 +774,36 @@ class AsyncVidNavigatorClient:
             upload_date=upload_date,
             focus=focus,
             include_shorts=include_shorts,
+            type=type,
+            length=length,
+            features=features,
+            country=country,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    async def list_youtube_live(
+        self,
+        query: Optional[str] = None,
+        *,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeSearchListResponse:
+        """List the YouTube broadcasts live now for a keyword, without AI, one page per call.
+
+        Pass ``data.next_cursor`` back as *cursor* for the next broadcasts. See
+        :meth:`VidNavigatorClient.list_youtube_live`.
+        """
+        return await self._call(_core.list_youtube_live(
+            query=query,
+            max_results=max_results,
+            focus=focus,
+            features=features,
+            country=country,
             cursor=cursor,
             include_usage=include_usage,
         ))

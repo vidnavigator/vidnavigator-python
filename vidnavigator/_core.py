@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/3.6.0"
+USER_AGENT = "vidnavigator-python/3.7.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -824,6 +824,15 @@ def _youtube_list(path: str, payload: Dict[str, Any], include_usage: bool, model
     return Request("POST", path, {"json_body": payload, "min_timeout": YOUTUBE_LIST_TIMEOUT}, _model(model_cls))
 
 
+def _feature_list(features: Optional[List[str]]) -> Optional[List[str]]:
+    """``features`` as a JSON list: a tuple becomes a list, a single string a list of one."""
+    if features is None:
+        return None
+    if isinstance(features, str):
+        return [features]
+    return list(features)
+
+
 def list_youtube_search(
     *,
     query: Optional[str] = None,
@@ -831,6 +840,10 @@ def list_youtube_search(
     upload_date: Optional[str] = None,
     focus: Optional[str] = None,
     include_shorts: Optional[bool] = None,
+    type: Optional[str] = None,
+    length: Optional[str] = None,
+    features: Optional[List[str]] = None,
+    country: Optional[str] = None,
     cursor: Optional[str] = None,
     include_usage: bool = False,
 ) -> Request:
@@ -844,9 +857,38 @@ def list_youtube_search(
         upload_date=upload_date,
         focus=focus,
         include_shorts=include_shorts,
+        type=type,
+        length=length,
+        features=_feature_list(features),
+        country=country,
         cursor=cursor,
     )
     return _youtube_list("/youtube/search", payload, include_usage, models.YouTubeSearchListResponse)
+
+
+def list_youtube_live(
+    *,
+    query: Optional[str] = None,
+    max_results: Optional[int] = None,
+    focus: Optional[str] = None,
+    features: Optional[List[str]] = None,
+    country: Optional[str] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/youtube/live/search``: YouTube broadcasts live now, without AI. Only the given fields are sent."""
+    if not query and not cursor:
+        raise ValueError("Pass query, or the cursor of a previous call")
+    payload = _with_optional(
+        {},
+        query=query,
+        max_results=max_results,
+        focus=focus,
+        features=_feature_list(features),
+        country=country,
+        cursor=cursor,
+    )
+    return _youtube_list("/youtube/live/search", payload, include_usage, models.YouTubeSearchListResponse)
 
 
 def list_youtube_channel_videos(

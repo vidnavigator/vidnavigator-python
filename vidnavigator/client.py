@@ -1113,6 +1113,10 @@ class VidNavigatorClient:
         upload_date: Optional[str] = None,
         focus: Optional[str] = None,
         include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
         cursor: Optional[str] = None,
         include_usage: bool = False,
     ) -> models.YouTubeSearchListResponse:
@@ -1137,6 +1141,22 @@ class VidNavigatorClient:
             ``"popularity"`` (most viewed first).
         include_shorts:
             ``False`` leaves Shorts out of the results.
+        type:
+            ``"all"`` (the API's default: videos and Shorts mixed, as YouTube
+            shows them), ``"videos"`` (no Shorts) or ``"shorts"`` (Shorts
+            only). ``"shorts"`` with ``include_shorts=False`` is refused.
+        length:
+            ``"short"`` (under 3 minutes), ``"medium"`` (3 to 20 minutes) or
+            ``"long"`` (over 20 minutes).
+        features:
+            Only videos with all of these: ``"hd"``, ``"4k"``, ``"subtitles"``
+            (subtitles or closed captions), ``"creative_commons"``, ``"360"``,
+            ``"vr180"``, ``"3d"``, ``"hdr"``, ``"location"``, ``"purchased"``.
+        country:
+            Two-letter country code, lowercase (``"ca"``, ``"fr"``, ...): the
+            country the search is made from, as YouTube ranks its results for
+            each country. The API's default: ``"us"``; the API lists the
+            accepted codes.
         cursor:
             ``data.next_cursor`` of the previous call, for the next results.
             The query and the filters travel in it.
@@ -1153,6 +1173,63 @@ class VidNavigatorClient:
             upload_date=upload_date,
             focus=focus,
             include_shorts=include_shorts,
+            type=type,
+            length=length,
+            features=features,
+            country=country,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    def list_youtube_live(
+        self,
+        query: Optional[str] = None,
+        *,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeSearchListResponse:
+        """List the YouTube broadcasts live now for a keyword, without AI, one page per call.
+
+        Each result is a :class:`~vidnavigator.models.YouTubeListedVideo` with
+        ``is_live`` set and ``live_viewers``, the people watching now; a live
+        broadcast has no ``duration`` and no ``published_text``. The response
+        is the same as :meth:`list_youtube_search`'s. Only the parameters you
+        pass are sent; the API applies its defaults to the others.
+
+        Parameters
+        ----------
+        query:
+            What to search for. Required, except with *cursor*.
+        max_results:
+            From 1 to 100 (the API's default: 20).
+        focus:
+            ``"relevance"`` (the API's default, YouTube's order) or
+            ``"popularity"`` (most viewed first).
+        features:
+            Only broadcasts with all of these, as in :meth:`list_youtube_search`.
+        country:
+            Two-letter country code, lowercase: the country the search is made
+            from, as in :meth:`list_youtube_search`. The API's default: ``"us"``.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next broadcasts.
+            The query and the filters travel in it. A cursor of
+            :meth:`list_youtube_search` is refused (``invalid_cursor``).
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` when YouTube has no more broadcasts.
+        Raises ``ValueError`` when neither *query* nor *cursor* is given.
+        """
+        return self._call(_core.list_youtube_live(
+            query=query,
+            max_results=max_results,
+            focus=focus,
+            features=features,
+            country=country,
             cursor=cursor,
             include_usage=include_usage,
         ))
