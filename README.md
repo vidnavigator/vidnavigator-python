@@ -13,10 +13,10 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis](#search-youtube)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis (`analyze=True`)](#search-youtube)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
-- **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
+- **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
 
 ---
 
@@ -139,8 +139,8 @@ for scene in resp.data.scenes:
 | Find TikTok LIVE rooms broadcasting now, with their stream URLs | `search_tiktok_live` | when the job finishes |
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
-| Find YouTube videos about a topic | `search_youtube` | immediately |
-| List YouTube's own search results, without AI, page by page | `list_youtube_search` | immediately |
+| Search YouTube: its own results, without AI, page by page | `search_youtube` | immediately |
+| Find YouTube videos about a topic, ranked by an AI analysis of their transcripts | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
@@ -1009,37 +1009,40 @@ Delivery is at-least-once and best effort: up to 5 attempts over about 13 minute
 
 ## YouTube Lists
 
-`list_youtube_search`, `list_youtube_live` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, the broadcasts live now, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+`search_youtube`, `list_youtube_live` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, the broadcasts live now, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+
+`list_youtube_search` is the same call as `search_youtube` without `analyze`, with the same parameters. For videos ranked by an AI analysis of their transcripts, pass `analyze=True`: see [Search YouTube](#search-youtube).
 
 ### Search results
 
 ```python
-page = client.list_youtube_search("electric cars", upload_date="week", max_results=50)
+page = client.search_youtube("electric cars", upload_date="week", max_results=50)
 
 for video in page.data.results:
     print(video.title, video.duration, video.views, video.published_text, video.channel, video.url)
 
 # The next results: the query and the filters travel in the cursor.
 if page.data.next_cursor:
-    page = client.list_youtube_search(cursor=page.data.next_cursor)
+    page = client.search_youtube(cursor=page.data.next_cursor)
 ```
 
 Shorts only, or long videos in HD with subtitles:
 
 ```python
-shorts = client.list_youtube_search("street food", type="shorts")
-talks = client.list_youtube_search("machine learning lecture", length="long", features=["hd", "subtitles"])
+shorts = client.search_youtube("street food", type="shorts")
+talks = client.search_youtube("machine learning lecture", length="long", features=["hd", "subtitles"])
 ```
 
 The results YouTube shows in another country (YouTube ranks its results for each country):
 
 ```python
-page = client.list_youtube_search("election results", country="ca", upload_date="today")
+page = client.search_youtube("election results", country="ca", upload_date="today")
 ```
 
 | Parameter | Type | Description |
 |---|---|---|
 | `query` | `str` | What to search for. Required, except with `cursor` |
+| `analyze` | `bool` | `False` (default): YouTube's own results. `True`: the [AI search](#search-youtube), which takes other parameters |
 | `max_results` | `int` | From 1 to 100 (default 20) |
 | `upload_date` | `str` | `"hour"`, `"today"`, `"week"`, `"month"` or `"year"` |
 | `focus` | `str` | `"relevance"` (default, YouTube's order) or `"popularity"` (most viewed first) |
@@ -1051,7 +1054,7 @@ page = client.list_youtube_search("election results", country="ca", upload_date=
 | `cursor` | `str` | `data.next_cursor` of the previous call |
 | `include_usage` | `bool` | Attach a per-call `usage` block to the response |
 
-A video can occasionally appear again on a later page. For videos ranked by an AI analysis of their transcripts, use [`search_youtube`](#search-youtube).
+A video can occasionally appear again on a later page.
 
 ### Live broadcasts
 
@@ -1077,7 +1080,7 @@ if page.data.next_cursor:
 | `cursor` | `str` | `data.next_cursor` of the previous call; the query and the filters travel in it |
 | `include_usage` | `bool` | Attach a per-call `usage` block to the response |
 
-The response is the same as `list_youtube_search`'s (`YouTubeSearchListResponse`). A live broadcast has no `duration` and no `published_text`.
+The response is the same as `search_youtube`'s without AI (`YouTubeSearchListResponse`). A live broadcast has no `duration` and no `published_text`.
 
 ### Channel videos
 
@@ -1109,9 +1112,9 @@ Only the channel's Videos tab is listed: not its Shorts, nor the recordings of i
 
 `YouTubeChannel` (`data.channel`): `id`, `title`, `handle`, `url`, `thumbnail` (the avatar), `subscriber_count` and `video_count`, rounded as YouTube displays them.
 
-A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from another of these methods or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent.
+A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from another of these methods or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent, as does a parameter of the AI search (`start_year`, `end_year`, `duration`, `use_enhanced_search`, `focus="recency"` or `"brevity"`) given to `search_youtube` without `analyze=True`.
 
-A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. All three methods are on the [async client](#async-client) too: `await client.list_youtube_search(...)`.
+A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. These methods are on the [async client](#async-client) too: `await client.search_youtube(...)`.
 
 ---
 
@@ -1359,11 +1362,12 @@ How long sessions and sentences are kept, the limits and the prices: see the [do
 
 ### Search YouTube
 
-Search across all of YouTube. This runs a standard YouTube search, then ranks the results with AI analysis of their transcripts. For YouTube's own results as YouTube lists them, without AI and page by page, use [`list_youtube_search`](#youtube-lists).
+Search across all of YouTube with `analyze=True`: a standard YouTube search, whose results are then ranked by an AI analysis of their transcripts. Without `analyze`, `search_youtube` returns YouTube's own results as YouTube lists them, without AI and page by page: see [YouTube lists](#youtube-lists).
 
 ```python
 results = client.search_youtube(
     query="how to train a neural network from scratch",
+    analyze=True,
     start_year=2023,
     max_results=5,
 )
@@ -1379,6 +1383,7 @@ for r in results.data.results:
 | Parameter | Type | Description |
 |---|---|---|
 | `query` | `str` | Natural-language search query |
+| `analyze` | `bool` | `True` for this search. Without it, the [search without AI](#youtube-lists) |
 | `use_enhanced_search` | `bool` | AI-enhanced query, slower (default: `False`, as the API) |
 | `start_year` / `end_year` | `int` | Only videos published in or after `start_year`, and in or before `end_year` |
 | `focus` | `str` | What comes first among the matching videos: `"relevance"` (default, the best matches), `"recency"` (the most recent), `"popularity"` (the most viewed) or `"brevity"` (the shortest) |
@@ -1391,6 +1396,7 @@ The filters combine. For example, the most recent videos of five minutes at most
 ```python
 results = client.search_youtube(
     query="how to train a neural network from scratch",
+    analyze=True,
     focus="recency",
     duration=300,
     start_year=2025,
@@ -1398,15 +1404,17 @@ results = client.search_youtube(
 )
 ```
 
-If your credits run out during the analysis, `search_youtube` returns the videos analysed so far instead of raising: `results.status` is then `"partial"` and `results.error_code` is `"insufficient_credits_video_search"`. A search that cannot start for lack of credits raises `PaymentRequiredError`.
+A parameter of the search without AI (`upload_date`, `include_shorts`, `type`, `length`, `features`, `country`, `cursor`) raises `ValueError` with `analyze=True`, before anything is sent.
+
+If your credits run out during the analysis, `search_youtube(..., analyze=True)` returns the videos analysed so far instead of raising: `results.status` is then `"partial"` and `results.error_code` is `"insufficient_credits_video_search"`. A search that cannot start for lack of credits raises `PaymentRequiredError`.
 
 ```python
-results = client.search_youtube(query="how to train a neural network from scratch")
+results = client.search_youtube(query="how to train a neural network from scratch", analyze=True)
 if results.status == "partial":
     print(f"Credits ran out: {len(results.data.results)} videos analysed")
 ```
 
-> `search_videos` still works as a deprecated alias for `search_youtube`.
+> `search_videos` still works as a deprecated alias for `search_youtube(..., analyze=True)`.
 
 ### Search your uploaded files
 
@@ -1565,7 +1573,7 @@ if usage:
     for charge in usage.charges or []:
         print(f"  {charge.service_type}: {charge.quantity} unit(s), {charge.credits} credits")
 
-    # LLM token tally (extract / YouTube search / tweet analysis)
+    # LLM token tally (extract / YouTube search with analyze=True / tweet analysis)
     tokens = usage.analysis_tokens
     if tokens:
         print(f"  LLM tokens: {tokens.total_tokens}")
@@ -1688,6 +1696,28 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 4.0.0
+
+- **Breaking: `search_youtube` searches without AI by default.** It returns YouTube's own results, page by page, as a `YouTubeSearchListResponse`: the same call as `list_youtube_search`, with the same parameters (`upload_date`, `type`, `length`, `features`, `country`, `cursor`...). See [YouTube lists](#youtube-lists).
+- **The AI search is `search_youtube(..., analyze=True)`**, with the parameters and the `VideoSearchResponse` of `search_youtube` in 3.x, partial results included. See [Search YouTube](#search-youtube).
+- **A parameter of the other mode raises `ValueError`** before anything is sent, naming the mode it needs: `use_enhanced_search`, `start_year`, `end_year`, `duration` and `focus="recency"` or `"brevity"` need `analyze=True`; `upload_date`, `include_shorts`, `type`, `length`, `features`, `country` and `cursor` need the search without AI.
+- **Typed for each mode:** type checkers know that `analyze=True` returns a `VideoSearchResponse`, and the default a `YouTubeSearchListResponse`.
+- `list_youtube_search` stays, the same as `search_youtube` without `analyze`. The deprecated `search_videos` still runs the AI search. On both clients.
+- The API does not change: `POST /v1/youtube/search` without `analyze` is still the AI search. The SDK now sends `analyze` with every search.
+- 4.0.0 also brings the changes of [3.7.0](#whats-new-in-370), which was not published on its own.
+
+**Migration:** code that used `search_youtube()` for the AI analysis must now pass `analyze=True`.
+
+```python
+# 3.x
+results = client.search_youtube(query="how to train a neural network", start_year=2023)
+
+# 4.0
+results = client.search_youtube(query="how to train a neural network", analyze=True, start_year=2023)
+```
+
+A call with only `query`, `max_results`, `include_usage` or `focus="relevance"` / `"popularity"` still runs without the change, but returns YouTube's own results instead of the AI ranking. A call with a parameter of the AI search raises `ValueError` until `analyze=True` is added.
 
 ## What's new in 3.7.0
 

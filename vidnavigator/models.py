@@ -1096,7 +1096,9 @@ class VideoSearchData(BaseModel):
 
 
 class VideoSearchResponse(BaseModel):
-    """``status`` is ``"partial"`` when credits ran out mid-search: ``data`` then holds the
+    """The AI search (``search_youtube(..., analyze=True)``).
+
+    ``status`` is ``"partial"`` when credits ran out mid-search: ``data`` then holds the
     videos analysed so far and ``error_code`` is ``"insufficient_credits_video_search"``."""
 
     status: str
@@ -1115,7 +1117,8 @@ class YouTubeSearchListData(BaseModel):
 
 
 class YouTubeSearchListResponse(BaseModel):
-    """YouTube's own search results, without AI (``list_youtube_search``), or the broadcasts live now (``list_youtube_live``)."""
+    """YouTube's own search results, without AI (``search_youtube`` without ``analyze``, ``list_youtube_search``),
+    or the broadcasts live now (``list_youtube_live``)."""
 
     status: str
     data: YouTubeSearchListData

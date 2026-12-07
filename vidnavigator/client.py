@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import warnings
-from typing import Any, Dict, Iterator, List, Optional, Union
+from typing import Any, Dict, Iterator, List, Literal, Optional, Union, overload
 import requests
 
 from .exceptions import PaymentRequiredError, VidNavigatorError
@@ -1018,59 +1018,155 @@ class VidNavigatorClient:
                 time.sleep(poll_interval)
 
     # Search -----------------------------------------------------------------------
+    @overload
     def search_youtube(
         self,
+        query: Optional[str] = None,
         *,
+        analyze: Literal[False] = False,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        include_usage: bool = False,
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+    ) -> models.YouTubeSearchListResponse: ...
+
+    @overload
+    def search_youtube(
+        self,
         query: str,
+        *,
+        analyze: Literal[True],
+        max_results: Optional[int] = None,
+        focus: str = "relevance",
+        include_usage: bool = False,
         use_enhanced_search: bool = False,
         start_year: Optional[int] = None,
         end_year: Optional[int] = None,
-        focus: str = "relevance",
         duration: Optional[int] = None,
+    ) -> models.VideoSearchResponse: ...
+
+    @overload
+    def search_youtube(
+        self,
+        query: Optional[str] = None,
+        *,
+        analyze: bool,
         max_results: Optional[int] = None,
+        focus: Optional[str] = None,
         include_usage: bool = False,
-    ) -> models.VideoSearchResponse:
-        """Search YouTube for videos with AI analysis and ranking.
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        use_enhanced_search: Optional[bool] = None,
+        start_year: Optional[int] = None,
+        end_year: Optional[int] = None,
+        duration: Optional[int] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]: ...
+
+    def search_youtube(
+        self,
+        query: Optional[str] = None,
+        *,
+        analyze: bool = False,
+        max_results: Optional[int] = None,
+        focus: Optional[str] = None,
+        include_usage: bool = False,
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        use_enhanced_search: Optional[bool] = None,
+        start_year: Optional[int] = None,
+        end_year: Optional[int] = None,
+        duration: Optional[int] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]:
+        """Search YouTube: its own results by default, or ranked by an AI analysis with ``analyze=True``.
+
+        Without ``analyze`` (or with ``analyze=False``), this is
+        :meth:`list_youtube_search`: YouTube's own results, without AI, one
+        page per call, as a :class:`~vidnavigator.models.YouTubeSearchListResponse`.
+        Only the parameters you pass are sent. Pass ``data.next_cursor`` back
+        as *cursor* for the next results.
+
+        With ``analyze=True``, the AI search: the results of a YouTube search
+        ranked by an AI analysis of their transcripts, as a
+        :class:`~vidnavigator.models.VideoSearchResponse`.
+
+        A parameter of the other mode raises ``ValueError`` before anything is
+        sent.
 
         Parameters
         ----------
-        start_year, end_year:
-            Only videos published in or after ``start_year``, and in or before
-            ``end_year``.
-        focus:
-            What comes first among the videos that match the query:
-            ``"relevance"`` (default, the best matches), ``"recency"`` (the
-            most recent), ``"popularity"`` (the most viewed) or ``"brevity"``
-            (the shortest). With a value other than ``"relevance"``,
-            ``explanation`` is empty.
-        duration:
-            Maximum duration in seconds: longer videos are left out.
+        query:
+            What to search for. Required, except with *cursor* (without AI).
+        analyze:
+            ``False`` (default): YouTube's own results. ``True``: the AI search.
         max_results:
-            Maximum number of candidate videos to analyse and return. Each
-            candidate incurs one ``residential_request``, so lowering this caps
-            cost. Defaults to the plan ceiling when omitted.
+            Without AI, from 1 to 100 (the API's default: 20). With AI, the
+            maximum number of candidate videos to analyse and return (the
+            plan's ceiling when omitted).
+        focus:
+            Without AI, ``"relevance"`` (the API's default, YouTube's order) or
+            ``"popularity"`` (most viewed first). With AI, what comes first
+            among the videos that match the query: ``"relevance"`` (default,
+            the best matches), ``"recency"`` (the most recent),
+            ``"popularity"`` (the most viewed) or ``"brevity"`` (the
+            shortest); with a value other than ``"relevance"``,
+            ``explanation`` is empty.
         include_usage:
             When True, the response includes a per-call ``usage`` block.
+        upload_date, include_shorts, type, length, features, country, cursor:
+            Without AI only: see :meth:`list_youtube_search`.
+        use_enhanced_search:
+            With AI only: an AI-enhanced query, slower (default ``False``).
+        start_year, end_year:
+            With AI only: videos published in or after ``start_year``, and in
+            or before ``end_year``.
+        duration:
+            With AI only: maximum duration in seconds, longer videos are left
+            out.
 
-        If credits run out mid-search, the API answers 402 with the videos
-        analysed so far: they are returned with ``status == "partial"`` and
-        ``error_code == "insufficient_credits_video_search"`` instead of
+        With AI, if credits run out mid-search, the API answers 402 with the
+        videos analysed so far: they are returned with ``status == "partial"``
+        and ``error_code == "insufficient_credits_video_search"`` instead of
         raising. A search that cannot start raises ``PaymentRequiredError``.
         """
-        req = _core.search_youtube(
+        req = _core.youtube_search(
             query=query,
+            analyze=analyze,
+            max_results=max_results,
+            focus=focus,
+            include_usage=include_usage,
+            upload_date=upload_date,
+            include_shorts=include_shorts,
+            type=type,
+            length=length,
+            features=features,
+            country=country,
+            cursor=cursor,
             use_enhanced_search=use_enhanced_search,
             start_year=start_year,
             end_year=end_year,
-            focus=focus,
             duration=duration,
-            max_results=max_results,
-            include_usage=include_usage,
         )
         try:
             return self._call(req)
         except PaymentRequiredError as exc:
-            partial = _core.partial_youtube_search(exc)
+            # Only the AI search returns the videos analysed before credits ran out.
+            partial = _core.partial_youtube_search(exc) if analyze else None
             if partial is None:
                 raise
             return partial
@@ -1087,15 +1183,16 @@ class VidNavigatorClient:
         max_results: Optional[int] = None,
         include_usage: bool = False,
     ) -> models.VideoSearchResponse:
-        """Deprecated alias for :meth:`search_youtube`, which calls ``/youtube/search``."""
+        """Deprecated alias for :meth:`search_youtube` with ``analyze=True``: the AI search."""
         warnings.warn(
-            "search_videos() is deprecated; use search_youtube() instead. "
+            "search_videos() is deprecated; use search_youtube(analyze=True) instead. "
             "The endpoint moved to /youtube/search.",
             DeprecationWarning,
             stacklevel=2,
         )
         return self.search_youtube(
             query=query,
+            analyze=True,
             use_enhanced_search=use_enhanced_search,
             start_year=start_year,
             end_year=end_year,
@@ -1122,7 +1219,8 @@ class VidNavigatorClient:
     ) -> models.YouTubeSearchListResponse:
         """List YouTube's own search results, without AI, one page per call.
 
-        Each result is a :class:`~vidnavigator.models.YouTubeListedVideo`, as
+        The same call as :meth:`search_youtube` without ``analyze``. Each
+        result is a :class:`~vidnavigator.models.YouTubeListedVideo`, as
         YouTube lists it: title, length, views, age, channel, and Shorts and
         live broadcasts flagged. Only the parameters you pass are sent; the API
         applies its defaults to the others.

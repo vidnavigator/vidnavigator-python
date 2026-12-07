@@ -304,11 +304,12 @@ def test_search_youtube_sends_every_filter():
     async def go():
         async with make_client(api) as client:
             return await client.search_youtube(
-                query="q", focus="recency", start_year=2024, end_year=2025, duration=300)
+                query="q", analyze=True, focus="recency", start_year=2024, end_year=2025, duration=300)
 
     resp = run(go())
-    assert resp.data.total_found == 0
+    assert isinstance(resp, VideoSearchResponse) and resp.data.total_found == 0
     assert body(api.requests[0]) == {
+        "analyze": True,
         "query": "q",
         "use_enhanced_search": False,
         "focus": "recency",
@@ -325,7 +326,7 @@ def test_search_youtube_returns_partial_results_on_402():
 
     async def go():
         async with make_client(api) as client:
-            return await client.search_youtube(query="q", include_usage=True)
+            return await client.search_youtube(query="q", analyze=True, include_usage=True)
 
     resp = run(go())
     assert isinstance(resp, VideoSearchResponse)
@@ -339,7 +340,7 @@ def test_search_youtube_402_error_still_raises():
 
     async def go():
         async with make_client(api) as client:
-            await client.search_youtube(query="q")
+            await client.search_youtube(query="q", analyze=True)
 
     with pytest.raises(PaymentRequiredError) as exc_info:
         run(go())
