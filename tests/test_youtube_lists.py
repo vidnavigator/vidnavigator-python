@@ -1,5 +1,5 @@
-"""Unit tests for the YouTube lists without AI: /youtube/search with analyze=false and
-/youtube/channel, sync and async clients (mocked HTTP)."""
+"""Unit tests for the YouTube lists without AI: /youtube/search with analyze=false,
+/youtube/live/search and /youtube/channel, sync and async clients (mocked HTTP)."""
 
 import asyncio
 import json
@@ -59,6 +59,12 @@ SEARCH_LIST_RAW = {
     "status": "success",
     "data": {"results": [VIDEO, SHORT, LIVE], "query": "evening news", "total_found": 3, "next_cursor": "c2"},
     "usage": USAGE,
+}
+# Broadcasts live now: each one has is_live and live_viewers, no length, no age.
+LIVE_RAW = {
+    "status": "success",
+    "data": {"results": [LIVE, {**LIVE, "id": "l2", "url": "https://www.youtube.com/watch?v=l2", "live_viewers": 87}],
+             "query": "breaking news", "total_found": 2, "next_cursor": "lc2"},
 }
 CHANNEL = {
     "id": "UCCCPCZNChQdGa9EkATeye4g",
@@ -130,6 +136,52 @@ def test_list_youtube_search_next_page_with_the_cursor_alone(client):
     assert req.call_args.kwargs["json_body"] == {"analyze": False, "cursor": "c2"}
 
 
+def test_list_youtube_search_sends_type_length_features_and_country_only_when_given(client):
+    with patch.object(client, "_request", return_value=SEARCH_LIST_RAW) as req:
+        client.list_youtube_search("street food", type="shorts")
+        client.list_youtube_search("election results", country="ca")
+        client.list_youtube_search(
+            "machine learning lecture", type="videos", length="long", features=["hd", "subtitles"],
+            country="fr", upload_date="month",
+        )
+    assert {c.args for c in req.call_args_list} == {("POST", "/youtube/search")}
+    assert [c.kwargs["json_body"] for c in req.call_args_list] == [
+        {"analyze": False, "query": "street food", "type": "shorts"},
+        {"analyze": False, "query": "election results", "country": "ca"},
+        {"analyze": False, "query": "machine learning lecture", "type": "videos", "length": "long",
+         "features": ["hd", "subtitles"], "country": "fr", "upload_date": "month"},
+    ]
+
+
+def test_features_are_sent_as_a_json_list(client):
+    with patch.object(client, "_request", return_value=SEARCH_LIST_RAW) as req:
+        client.list_youtube_search("q", features=("4k", "hdr"))   # a tuple
+        client.list_youtube_search("q", features="creative_commons")   # a single feature
+        client.list_youtube_live("q", features=("hd",))
+    assert [c.kwargs["json_body"]["features"] for c in req.call_args_list] == [
+        ["4k", "hdr"], ["creative_commons"], ["hd"],
+    ]
+
+
+def test_list_youtube_live_sends_only_the_given_fields(client):
+    with patch.object(client, "_request", return_value=LIVE_RAW) as req:
+        client.list_youtube_live("breaking news")
+        client.list_youtube_live(
+            query="breaking news", max_results=100, focus="popularity", features=["hd"], country="gb",
+            include_usage=True,
+        )
+        client.list_youtube_live(cursor="lc2")
+    calls = req.call_args_list
+    assert {c.args for c in calls} == {("POST", "/youtube/live/search")}
+    # No `analyze` (nor any search-only filter): the endpoint refuses them.
+    assert [c.kwargs["json_body"] for c in calls] == [
+        {"query": "breaking news"},
+        {"query": "breaking news", "max_results": 100, "focus": "popularity", "features": ["hd"],
+         "country": "gb", "include_usage": True},
+        {"cursor": "lc2"},
+    ]
+
+
 def test_list_youtube_channel_videos_sends_only_the_given_fields(client):
     with patch.object(client, "_request", return_value=CHANNEL_RAW) as req:
         client.list_youtube_channel_videos("@FRANCE24")
@@ -150,10 +202,12 @@ def test_list_youtube_channel_videos_sends_only_the_given_fields(client):
 def test_lists_raise_the_timeout_never_lower_it(configured, expected):
     client = VidNavigatorClient(api_key="test_key", timeout=configured)
     with patch.object(client.session, "request",
-                      side_effect=[_response(200, SEARCH_LIST_RAW), _response(200, CHANNEL_RAW)]) as send:
+                      side_effect=[_response(200, SEARCH_LIST_RAW), _response(200, CHANNEL_RAW),
+                                   _response(200, LIVE_RAW)]) as send:
         client.list_youtube_search("q")
         client.list_youtube_channel_videos("@FRANCE24")
-    assert [c.kwargs["timeout"] for c in send.call_args_list] == [expected, expected]
+        client.list_youtube_live("q")
+    assert [c.kwargs["timeout"] for c in send.call_args_list] == [expected, expected, expected]
 
 
 # ---------------------------------------------------------------------------
@@ -165,6 +219,15 @@ def test_list_youtube_search_needs_a_query_or_a_cursor(client):
         for kwargs in ({}, {"query": ""}, {"query": None, "cursor": None}, {"max_results": 5}):
             with pytest.raises(ValueError, match="query"):
                 client.list_youtube_search(**kwargs)
+    req.assert_not_called()
+
+
+def test_list_youtube_live_needs_a_query_or_a_cursor(client):
+    with patch.object(client, "_request") as req:
+        for kwargs in ({}, {"query": ""}, {"query": None, "cursor": None}, {"country": "ca"},
+                       {"features": ["hd"], "focus": "popularity"}):
+            with pytest.raises(ValueError, match="query"):
+                client.list_youtube_live(**kwargs)
     req.assert_not_called()
 
 
@@ -203,6 +266,20 @@ def test_list_youtube_search_last_page_has_no_cursor(client):
     with patch.object(client, "_request", return_value=raw):
         resp = client.list_youtube_search(cursor="c9")
     assert resp.data.results == [] and resp.data.next_cursor is None and resp.usage is None
+
+
+def test_list_youtube_live_parses_the_broadcasts(client):
+    with patch.object(client, "_request", return_value=LIVE_RAW):
+        resp = client.list_youtube_live("breaking news")
+    assert isinstance(resp, YouTubeSearchListResponse)
+    assert (resp.data.query, resp.data.total_found, resp.data.next_cursor) == ("breaking news", 2, "lc2")
+    first, second = resp.data.results
+    assert isinstance(first, YouTubeListedVideo)
+    assert first.is_live and not (first.is_short or first.is_upcoming)
+    assert (first.live_viewers, second.live_viewers) == (1520, 87)
+    # A live broadcast has no length, no view count and no age.
+    assert first.duration is None and first.views is None and first.published_text is None
+    assert resp.usage is None
 
 
 def test_list_youtube_channel_videos_parses_the_channel_and_its_videos(client):
@@ -261,6 +338,20 @@ def test_search_list_errors_map_to_the_sdk_exceptions(client, status, code, exc_
     assert type(exc_info.value) is exc_cls and exc_info.value.error_code == code
 
 
+@pytest.mark.parametrize("status, code, exc_cls", [
+    (400, "invalid_cursor", BadRequestError),     # e.g. a cursor of list_youtube_search
+    (400, "invalid_parameter", BadRequestError),  # e.g. an unknown country
+    (402, "insufficient_credits", InsufficientCreditsError),
+    (502, "youtube_unavailable", ServerError),
+])
+def test_live_errors_map_to_the_sdk_exceptions(client, status, code, exc_cls):
+    with patch.object(client.session, "request", return_value=_response(status, _error(code))):
+        with pytest.raises(exc_cls) as exc_info:
+            client.list_youtube_live(cursor="from-another-endpoint")
+    assert type(exc_info.value) is exc_cls
+    assert exc_info.value.status_code == status and exc_info.value.error_code == code
+
+
 # ---------------------------------------------------------------------------
 # Async client
 # ---------------------------------------------------------------------------
@@ -296,6 +387,34 @@ def test_async_lists_send_the_same_bodies_and_parse_the_same_models():
     ]
 
 
+def test_async_search_filters_and_live_send_the_same_bodies():
+    sent = []
+
+    def api(request):
+        sent.append((request.url.path, json.loads(request.content)))
+        raw = LIVE_RAW if request.url.path == "/v1/youtube/live/search" else SEARCH_LIST_RAW
+        return httpx.Response(200, json=raw)
+
+    async def calls(client):
+        return (await client.list_youtube_search("street food", type="shorts", length="short",
+                                                  features=("hd",), country="jp"),
+                await client.list_youtube_live("breaking news", focus="popularity", country="gb",
+                                               include_usage=True),
+                await client.list_youtube_live(cursor="lc2"))
+
+    search, live, next_live = _async_run(api, calls)
+    assert isinstance(search, YouTubeSearchListResponse)
+    assert isinstance(live, YouTubeSearchListResponse) and live.data.results[0].live_viewers == 1520
+    assert next_live.data.next_cursor == "lc2"
+    assert sent == [
+        ("/v1/youtube/search", {"analyze": False, "query": "street food", "type": "shorts", "length": "short",
+                                "features": ["hd"], "country": "jp"}),
+        ("/v1/youtube/live/search", {"query": "breaking news", "focus": "popularity", "country": "gb",
+                                     "include_usage": True}),
+        ("/v1/youtube/live/search", {"cursor": "lc2"}),
+    ]
+
+
 def test_async_channel_not_found_and_youtube_unavailable():
     answers = [(404, _error("channel_not_found")), (502, _error("youtube_unavailable"))]
 
@@ -326,5 +445,7 @@ def test_async_lists_validate_before_sending():
             await client.list_youtube_search()
         with pytest.raises(ValueError):
             await client.list_youtube_channel_videos(sort="latest")
+        with pytest.raises(ValueError):
+            await client.list_youtube_live(country="ca")
 
     _async_run(api, calls)

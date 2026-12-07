@@ -13,7 +13,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results and channel videos, without AI](#youtube-lists) · [Search with AI analysis](#search-youtube)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis](#search-youtube)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -28,7 +28,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Scenes: what a video shows, with the text on screen | Yes | Yes |
 | Structured data extraction: a summary, answers to questions, or the fields of your JSON Schema | Yes | Yes |
 | Semantic search across content | Yes (YouTube) | Yes |
-| YouTube search results and a channel's videos, as YouTube lists them | Yes | -- |
+| YouTube search results, broadcasts live now and a channel's videos, as YouTube lists them | Yes | -- |
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
@@ -141,6 +141,7 @@ for scene in resp.data.scenes:
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
 | Find YouTube videos about a topic | `search_youtube` | immediately |
 | List YouTube's own search results, without AI, page by page | `list_youtube_search` | immediately |
+| List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1008,7 +1009,7 @@ Delivery is at-least-once and best effort: up to 5 attempts over about 13 minute
 
 ## YouTube Lists
 
-`list_youtube_search` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
+`list_youtube_search`, `list_youtube_live` and `list_youtube_channel_videos` return YouTube's own lists, without AI analysis, right away (no job): the results of a YouTube search, the broadcasts live now, or the videos of a channel. Each video is a `YouTubeListedVideo`, as YouTube lists it. One page per call: pass `data.next_cursor` back as `cursor` for the next page; it is `None` at the end. Only the parameters you pass are sent.
 
 ### Search results
 
@@ -1023,6 +1024,19 @@ if page.data.next_cursor:
     page = client.list_youtube_search(cursor=page.data.next_cursor)
 ```
 
+Shorts only, or long videos in HD with subtitles:
+
+```python
+shorts = client.list_youtube_search("street food", type="shorts")
+talks = client.list_youtube_search("machine learning lecture", length="long", features=["hd", "subtitles"])
+```
+
+The results YouTube shows in another country (YouTube ranks its results for each country):
+
+```python
+page = client.list_youtube_search("election results", country="ca", upload_date="today")
+```
+
 | Parameter | Type | Description |
 |---|---|---|
 | `query` | `str` | What to search for. Required, except with `cursor` |
@@ -1030,10 +1044,40 @@ if page.data.next_cursor:
 | `upload_date` | `str` | `"hour"`, `"today"`, `"week"`, `"month"` or `"year"` |
 | `focus` | `str` | `"relevance"` (default, YouTube's order) or `"popularity"` (most viewed first) |
 | `include_shorts` | `bool` | `False` leaves Shorts out (default `True`) |
+| `type` | `str` | `"all"` (default, videos and Shorts mixed as YouTube shows them), `"videos"` (no Shorts) or `"shorts"` (Shorts only). `"shorts"` with `include_shorts=False` is refused |
+| `length` | `str` | `"short"` (under 3 minutes), `"medium"` (3 to 20 minutes) or `"long"` (over 20 minutes) |
+| `features` | `list[str]` | Only videos with all of these: `"hd"`, `"4k"`, `"subtitles"` (subtitles or closed captions), `"creative_commons"`, `"360"`, `"vr180"`, `"3d"`, `"hdr"`, `"location"`, `"purchased"` |
+| `country` | `str` | The country the search is made from, as a lowercase two-letter code (`"ca"`, `"fr"`, `"jp"`...). Default `"us"`; the [API reference](https://docs.vidnavigator.com/api-reference/endpoint/youtube-search) lists the accepted codes |
 | `cursor` | `str` | `data.next_cursor` of the previous call |
 | `include_usage` | `bool` | Attach a per-call `usage` block to the response |
 
 A video can occasionally appear again on a later page. For videos ranked by an AI analysis of their transcripts, use [`search_youtube`](#search-youtube).
+
+### Live broadcasts
+
+`list_youtube_live` lists the YouTube broadcasts live now for a keyword. Each result has `is_live == True` and `live_viewers`, the people watching now.
+
+```python
+page = client.list_youtube_live("breaking news", focus="popularity", country="gb")
+
+for broadcast in page.data.results:
+    print(broadcast.title, broadcast.live_viewers, broadcast.channel, broadcast.url)
+
+if page.data.next_cursor:
+    page = client.list_youtube_live(cursor=page.data.next_cursor)
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `query` | `str` | What to search for. Required, except with `cursor` |
+| `max_results` | `int` | From 1 to 100 (default 20) |
+| `focus` | `str` | `"relevance"` (default, YouTube's order) or `"popularity"` (most viewed first) |
+| `features` | `list[str]` | As in [search results](#search-results) |
+| `country` | `str` | As in [search results](#search-results). Default `"us"` |
+| `cursor` | `str` | `data.next_cursor` of the previous call; the query and the filters travel in it |
+| `include_usage` | `bool` | Attach a per-call `usage` block to the response |
+
+The response is the same as `list_youtube_search`'s (`YouTubeSearchListResponse`). A live broadcast has no `duration` and no `published_text`.
 
 ### Channel videos
 
@@ -1065,9 +1109,9 @@ Only the channel's Videos tab is listed: not its Shorts, nor the recordings of i
 
 `YouTubeChannel` (`data.channel`): `id`, `title`, `handle`, `url`, `thumbnail` (the avatar), `subscriber_count` and `video_count`, rounded as YouTube displays them.
 
-A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from the other method or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent.
+A channel that does not exist raises `NotFoundError` (`error_code == "channel_not_found"`). An address that is not a channel (a video URL, free text) raises `BadRequestError` (`"invalid_channel"`), as does a cursor that comes from another of these methods or was altered (`"invalid_cursor"`). `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. A call without `query` (or `channel`) and without `cursor` raises `ValueError` before anything is sent.
 
-A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. Both methods are on the [async client](#async-client) too: `await client.list_youtube_search(...)`.
+A call usually takes a few seconds, longer for many results: the client waits up to a minute for it, or longer if its `timeout` is longer. All three methods are on the [async client](#async-client) too: `await client.list_youtube_search(...)`.
 
 ---
 
@@ -1507,7 +1551,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_channel_videos`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -1644,6 +1688,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 3.7.0
+
+- **[YouTube search filters](#search-results):** `list_youtube_search` takes `type` (`"videos"` without Shorts, or `"shorts"` alone), `length` (`"short"`, `"medium"`, `"long"`), `features` (`"hd"`, `"4k"`, `"subtitles"`, `"creative_commons"`...) and `country`, the country the search is made from (default `"us"`). Like the other filters, they travel in the cursor.
+- **[YouTube live broadcasts](#live-broadcasts):** `list_youtube_live` lists the broadcasts live now for a keyword, with the people watching each one (`live_viewers`), one page per call. It takes `focus`, `features` and `country`, and returns the same `YouTubeSearchListResponse` as `list_youtube_search`. On both clients.
 
 ## What's new in 3.6.0
 

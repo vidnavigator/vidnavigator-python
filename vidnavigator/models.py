@@ -335,7 +335,7 @@ ExtractionTokenUsage = UsageBlock
 
 
 # ---------------------------------------------------------------------------
-# YouTube lists, without AI (/youtube/search with analyze=false, /youtube/channel)
+# YouTube lists, without AI (/youtube/search with analyze=false, /youtube/live/search, /youtube/channel)
 # ---------------------------------------------------------------------------
 
 
@@ -1115,7 +1115,7 @@ class YouTubeSearchListData(BaseModel):
 
 
 class YouTubeSearchListResponse(BaseModel):
-    """YouTube's own search results, without AI (``list_youtube_search``)."""
+    """YouTube's own search results, without AI (``list_youtube_search``), or the broadcasts live now (``list_youtube_live``)."""
 
     status: str
     data: YouTubeSearchListData
