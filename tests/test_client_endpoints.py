@@ -815,8 +815,8 @@ LIVE_ROOM_RAW = {
         "intro": "Welcome",
         "top_viewers": [{"rank": 1, "score": 300, "user": {"unique_id": "bob"}}],
     },
-    "usage": {"charges": [{"service_type": "residential_request", "quantity": 2.0, "credits": 0.01}],
-              "total_credits": 0.01},
+    "usage": {"charges": [{"service_type": "residential_request", "quantity": 1.0, "credits": 0.005}],
+              "total_credits": 0.005},
 }
 
 
@@ -836,7 +836,8 @@ def test_get_tiktok_live_room_with_comments(client):
     assert comment.created_at == datetime(2026, 11, 7, 16, 46, 42, 500000, tzinfo=timezone.utc)
     assert comment.author.unique_id == "bob" and comment.author_is_follower is True
     assert resp.data.top_viewers[0].user.unique_id == "bob"
-    assert resp.usage.charge_for("residential_request").quantity == 2.0
+    # The comments cost nothing more: 1 residential_request, as without them.
+    assert resp.usage.charge_for("residential_request").quantity == 1.0
     args, kw = req.call_args
     assert args == ("POST", "/tiktok/live/room")
     # The room id goes as a string: it has more digits than a JavaScript number holds.

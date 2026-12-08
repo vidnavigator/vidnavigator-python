@@ -459,8 +459,8 @@ def test_tiktok_live_room_by_id_with_comments(client):
     assert isinstance(chat.data.comments, list) and len(chat.data.comments) <= 10
     for comment in chat.data.comments:
         assert comment.text and comment.author and comment.author.unique_id
-    expected = 2.0 if chat.data.room.is_live else 1.0
-    assert chat.usage.charge_for("residential_request").quantity == expected
+    # The comments cost nothing more (since 2026-12-08).
+    assert chat.usage.charge_for("residential_request").quantity == 1.0
 
 
 def test_tiktok_live_room_unknown_is_not_found(client):
