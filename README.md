@@ -13,7 +13,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -29,6 +29,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Structured data extraction: a summary, answers to questions, or the fields of your JSON Schema | Yes | Yes |
 | Semantic search across content | Yes (YouTube) | Yes |
 | YouTube search results, broadcasts live now and a channel's videos, as YouTube lists them | Yes | -- |
+| One YouTube live: live or not, its viewers, and the latest messages of its chat | Yes | -- |
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
@@ -143,6 +144,7 @@ for scene in resp.data.scenes:
 | Search YouTube: its own results, without AI, page by page | `search_youtube` | immediately |
 | Find YouTube videos about a topic, ranked by an AI analysis of their transcripts | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
+| Check one YouTube live or channel, with the latest messages of its chat | `get_youtube_live_info` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1118,6 +1120,45 @@ A call usually takes a few seconds, longer for many results: the client waits up
 
 ---
 
+## YouTube Live Info
+
+`get_youtube_live_info` returns one YouTube live right away (no job): by video ID, by URL, or by channel. Use it to check whether a channel is live and how many people watch it, to follow a broadcast found by [`list_youtube_live`](#live-broadcasts), or to read the latest messages of its chat.
+
+```python
+resp = client.get_youtube_live_info(channel="@newschannel", include_comments=True, comments_limit=20)
+live = resp.data.live
+
+print(live.status, live.title, live.viewers, live.likes, live.date_text)  # live LIVE: Evening news 3189 405 Started streaming 8 hours ago
+print(live.channel, live.channel_subscribers, live.channel_verified)       # News Channel 12200000 True
+if live.chat_enabled:
+    for comment in resp.data.comments:
+        print(comment.created_at, comment.author, comment.type, comment.amount, comment.text)
+    if resp.data.pinned_comment:
+        print("pinned:", resp.data.pinned_comment.text)
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `video_id` | `str` | The ID of a YouTube live, e.g. the `id` of a [live broadcast](#live-broadcasts) |
+| `url` | `str` | The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`, its `/live` page, `https://www.youtube.com/channel/UC...`): its live |
+| `channel` | `str` | A channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts now, or the one it has scheduled |
+| `include_comments` | `bool` | Also return the latest chat messages and the pinned message. Default `False` |
+| `comments_limit` | `int` | At most this many messages, 1-100 (default 100) |
+| `include_usage` | `bool` | Attach a per-call `usage` block to the response |
+
+Pass exactly one of `video_id`, `url` or `channel`, by name: otherwise `ValueError` is raised before anything is sent.
+
+- **The live** (`resp.data.live`, a `YouTubeLive`) is as its watch page shows it: `id`, `url`, `title`, `description` (in full), `thumbnail`, `status` (`"live"`, `"upcoming"` or `"ended"`, also `live.is_live`), `viewers` (watching now, only while it is on air), `views` (once it has ended), `likes` (`None` when the channel hides them), `date_text` (YouTube's own line, in English: `"Started streaming 5 hours ago"`, `"Scheduled for Dec 10, 2026"`, `"Streamed live on Dec 7, 2026"`; the exact start time is not given), `channel`, `channel_id`, `channel_url`, `channel_subscribers` (rounded as YouTube displays it), `channel_verified` and `chat_enabled`.
+- **The chat.** With `include_comments=True`, `resp.data.comments` holds the latest messages, newest first (`YouTubeLiveComment`: `id`, `author`, `author_channel_id`, `text`, `created_at`, `type`, `amount`, `badges`). YouTube keeps only about the last 70 messages available here: earlier ones cannot be retrieved. `type` is `"text"`, `"super_chat"`, `"super_sticker"` or `"membership"`; `amount` is what a Super Chat or Super Sticker paid, with its currency (`"$5.00"`); `badges` lists `"owner"`, `"moderator"`, `"member"` and `"verified"`. `resp.data.pinned_comment` has the pinned message's `author` and `text`, or is `None`. A live that has ended, or whose chat is off, has no comments (`[]`). Without `include_comments`, both are `None`.
+
+A video that does not exist, is private or was never a live (a premiere included), and a channel that does not exist or has no live, raise `NotFoundError` (`error_code == "live_not_found"`). A `video_id`, `url` or `channel` that is not one raises `BadRequestError` (`"invalid_video_id"`, `"invalid_url"`, `"invalid_channel"`), as does a `comments_limit` outside 1-100. `ServerError` with `error_code == "youtube_unavailable"` (502) means YouTube did not answer: retry later. The call usually takes 1-2 seconds; the client waits up to a minute for it, or longer if its `timeout` is longer. With the [async client](#async-client): `await client.get_youtube_live_info(...)`.
+
+To hear what is said in the live, see [YouTube LIVE transcription](#youtube-live-transcription).
+
+Billing: 1 `residential_request` per call, with or without `include_comments`. Not billed when there is no such live, nor when YouTube does not answer.
+
+---
+
 ## TikTok Profile Scraping
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
@@ -1295,7 +1336,7 @@ With `include_comments=True`, `resp.data` also has `comments` (newest first; Tik
 
 A room's likes, comment count and share count are not available here: [LIVE search](#tiktok-live-search) returns them. A room or account that does not exist raises `NotFoundError` (`error_code == "live_not_found"`). The call usually takes a few seconds; it may wait up to two minutes, whatever the client's `timeout`.
 
-Billing: 1 `residential_request` per room, 2 with `include_comments` (1 when the room has ended). Not billed when the room is not found.
+Billing: 1 `residential_request` per room, with or without `include_comments`. Not billed when the room is not found.
 
 ---
 
@@ -1592,7 +1633,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -1673,7 +1714,7 @@ except VidNavigatorError as exc:
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
-| `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id`, or a YouTube channel that does not exist (`channel_not_found`) |
+| `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
@@ -1682,7 +1723,7 @@ except VidNavigatorError as exc:
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) (502 `youtube_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1729,6 +1770,14 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 4.1.0
+
+*2026-12-08*
+
+- **[YouTube live info](#youtube-live-info):** `get_youtube_live_info` (by `video_id`, `url` or `channel`) returns one YouTube live right away: live, scheduled or ended, its viewers, likes, date line, description and channel; with `include_comments=True`, the latest messages of its chat (Super Chats and Super Stickers with their amount) and the pinned message. On both clients. New models: `YouTubeLive`, `YouTubeLiveComment`, `YouTubeLivePinnedComment` and `YouTubeLiveInfoResponse`. 1 `residential_request` per call, with or without the comments.
+- **[TikTok LIVE room](#tiktok-live-room):** `get_tiktok_live_room(..., include_comments=True)` now costs 1 `residential_request`, as without the comments (it was 2). The method does not change.
+- `openapi.json` copied from the API.
 
 ## What's new in 4.0.0
 

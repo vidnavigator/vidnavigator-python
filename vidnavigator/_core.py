@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/4.0.0"
+USER_AGENT = "vidnavigator-python/4.1.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -1036,6 +1036,29 @@ def list_youtube_channel_videos(
         raise ValueError("Pass channel, or the cursor of a previous call")
     payload = _with_optional({}, channel=channel, sort=sort, max_results=max_results, cursor=cursor)
     return _youtube_list("/youtube/channel", payload, include_usage, models.YouTubeChannelVideosResponse)
+
+
+def get_youtube_live_info(
+    *,
+    video_id: Optional[str] = None,
+    url: Optional[str] = None,
+    channel: Optional[str] = None,
+    include_comments: Optional[bool] = None,
+    comments_limit: Optional[int] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/youtube/live/info``: one live, by exactly one of video_id, url or channel. Only the given fields are sent."""
+    _check_exactly_one(video_id=video_id, url=url, channel=channel)
+    payload = _with_optional(
+        {},
+        video_id=video_id,
+        url=url,
+        channel=channel,
+        include_comments=include_comments,
+        comments_limit=comments_limit,
+    )
+    # It usually answers in 1-2 s, and the API asks for a client timeout of 60 s: the lists' minimum.
+    return _youtube_list("/youtube/live/info", payload, include_usage, models.YouTubeLiveInfoResponse)
 
 
 def search_files(*, query: str, namespace_ids: Optional[List[str]] = None,

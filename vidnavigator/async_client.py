@@ -1012,6 +1012,29 @@ class AsyncVidNavigatorClient:
             include_usage=include_usage,
         ))
 
+    async def get_youtube_live_info(
+        self,
+        *,
+        video_id: Optional[str] = None,
+        url: Optional[str] = None,
+        channel: Optional[str] = None,
+        include_comments: Optional[bool] = None,
+        comments_limit: Optional[int] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeLiveInfoResponse:
+        """Get one YouTube live, right away (no job). Pass exactly one of the first three.
+
+        See :meth:`VidNavigatorClient.get_youtube_live_info`.
+        """
+        return await self._call(_core.get_youtube_live_info(
+            video_id=video_id,
+            url=url,
+            channel=channel,
+            include_comments=include_comments,
+            comments_limit=comments_limit,
+            include_usage=include_usage,
+        ))
+
     async def search_files(
         self,
         *,

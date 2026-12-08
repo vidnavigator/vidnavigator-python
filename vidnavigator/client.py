@@ -728,8 +728,9 @@ class VidNavigatorClient:
             room's ``share_url``.
         include_comments:
             Also return the latest comments (up to 50, newest first), the
-            pinned comment, the intro and the top viewers. Bills 2
-            ``residential_request`` instead of 1. An ended room has none.
+            pinned comment, the intro and the top viewers, at no extra cost
+            (1 ``residential_request`` with or without them). An ended room
+            has none.
         comments_limit:
             At most this many comments (1-50, default 50).
         include_stream_urls:
@@ -1459,6 +1460,66 @@ class VidNavigatorClient:
             sort=sort,
             max_results=max_results,
             cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    def get_youtube_live_info(
+        self,
+        *,
+        video_id: Optional[str] = None,
+        url: Optional[str] = None,
+        channel: Optional[str] = None,
+        include_comments: Optional[bool] = None,
+        comments_limit: Optional[int] = None,
+        include_usage: bool = False,
+    ) -> models.YouTubeLiveInfoResponse:
+        """Get one YouTube live, right away (no job). Pass exactly one of the first three.
+
+        ``data.live`` (:class:`~vidnavigator.models.YouTubeLive`) is the live
+        as its watch page shows it: ``status`` (``"live"``, ``"upcoming"`` or
+        ``"ended"``), ``is_live``, ``viewers`` (watching now), ``views`` (once
+        it has ended), ``likes``, ``date_text`` (YouTube's own date line), the
+        description, the channel with its subscribers, and ``chat_enabled``.
+
+        Parameters
+        ----------
+        video_id:
+            The ID of a YouTube live, e.g. the ``id`` of a
+            :meth:`list_youtube_live` result.
+        url:
+            The live's URL (``https://www.youtube.com/watch?v=<id>``,
+            ``https://youtu.be/<id>``, ``https://www.youtube.com/live/<id>``),
+            or a channel URL (``https://www.youtube.com/@handle``, its
+            ``/live`` page, ``https://www.youtube.com/channel/UC...``): its live.
+        channel:
+            A channel, by ``@handle``, channel URL or channel ID (``UC...``):
+            the live it broadcasts now, or the one it has scheduled.
+        include_comments:
+            Also return ``data.comments``, the latest chat messages (newest
+            first; YouTube keeps only about the last 70 available here), Super
+            Chats and Super Stickers with their ``amount``, and
+            ``data.pinned_comment``. A live that has ended, or whose chat is
+            off, has no comments (``[]``).
+        comments_limit:
+            At most this many messages, 1-100 (the API's default: 100).
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        Billing: 1 ``residential_request`` per call, with or without the
+        comments. A video that does not exist, is private or was never a live
+        (a premiere included), and a channel with no live, raise
+        :class:`~vidnavigator.NotFoundError` (``live_not_found``) and are not
+        billed; :class:`~vidnavigator.ServerError` (502,
+        ``youtube_unavailable``) means YouTube did not answer: retry later.
+        Raises ``ValueError`` before anything is sent when not exactly one of
+        *video_id*, *url* or *channel* is given.
+        """
+        return self._call(_core.get_youtube_live_info(
+            video_id=video_id,
+            url=url,
+            channel=channel,
+            include_comments=include_comments,
+            comments_limit=comments_limit,
             include_usage=include_usage,
         ))
 

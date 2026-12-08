@@ -386,6 +386,91 @@ class YouTubeChannel(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# One YouTube live (/youtube/live/info)
+# ---------------------------------------------------------------------------
+
+
+class YouTubeLive(BaseModel):
+    """A YouTube live, as its watch page shows it (``get_youtube_live_info``).
+
+    Fields YouTube does not show for the live are ``None``.
+    """
+
+    # YouTube video ID of the live.
+    id: str
+    url: str
+    title: Optional[str] = None
+    # The live's description, in full.
+    description: Optional[str] = None
+    thumbnail: Optional[str] = None
+    # "live": on air now. "upcoming": scheduled, not started yet. "ended": the broadcast is over
+    # (its video stays online).
+    status: str
+    # On air now (``status == "live"``).
+    is_live: bool = Field(False, alias="is_live")
+    # People watching now, as YouTube counts them. Only while the live is on air.
+    viewers: Optional[int] = None
+    # Total views of a live that has ended. None while it is on air or scheduled.
+    views: Optional[int] = None
+    # None when the channel hides its likes.
+    likes: Optional[int] = None
+    # YouTube's own date line, in English: "Started streaming 5 hours ago", "Scheduled for
+    # Dec 10, 2026", "Streamed live on Dec 7, 2026". The exact start time is not given.
+    date_text: Optional[str] = Field(None, alias="date_text")
+    # Channel name.
+    channel: Optional[str] = None
+    channel_id: Optional[str] = Field(None, alias="channel_id")
+    channel_url: Optional[str] = Field(None, alias="channel_url")
+    # As YouTube displays it, rounded above 1,000 ("59.1K subscribers" gives 59100).
+    # None when the channel hides it.
+    channel_subscribers: Optional[int] = Field(None, alias="channel_subscribers")
+    # The channel has YouTube's verified badge.
+    channel_verified: bool = Field(False, alias="channel_verified")
+    # The live chat is open. False when the channel turned it off, and for a live that has ended.
+    chat_enabled: bool = Field(False, alias="chat_enabled")
+
+    @_pre_validator("viewers", "views", "likes", "channel_subscribers")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class YouTubeLiveComment(BaseModel):
+    """A message posted in a YouTube live's chat."""
+
+    id: Optional[str] = None
+    # The author's name as the chat shows it, usually their @handle.
+    author: Optional[str] = None
+    # The author's channel ID.
+    author_channel_id: Optional[str] = Field(None, alias="author_channel_id")
+    # Emoji are written as themselves, a channel's own emoji as its shortcut (":_name:"). For a
+    # Super Sticker, the sticker's description; for a membership message, the member's message,
+    # or YouTube's welcome line.
+    text: Optional[str] = None
+    created_at: Optional[datetime] = Field(None, alias="created_at")
+    # "text": a chat message. "super_chat" and "super_sticker": paid messages. "membership": a new
+    # member or a membership milestone.
+    type: Optional[str] = None
+    # What a Super Chat or Super Sticker paid, as YouTube writes it, with its currency ("$5.00").
+    # None for the other messages.
+    amount: Optional[str] = None
+    # The author's badges in this chat: "owner", "moderator", "member", "verified".
+    badges: List[str] = Field(default_factory=list)
+
+    @_pre_validator("badges")
+    @classmethod
+    def _badges_list(cls, v):
+        return [] if v is None else v
+
+
+class YouTubeLivePinnedComment(BaseModel):
+    """The message pinned at the top of a YouTube live's chat."""
+
+    author: Optional[str] = None
+    text: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
 # Async jobs (shared by /transcribe, /watch, /extract, /tweet/statement and TikTok)
 # ---------------------------------------------------------------------------
 
@@ -1130,6 +1215,24 @@ class YouTubeChannelVideosResponse(BaseModel):
 
     status: str
     data: YouTubeChannelVideosData
+    usage: Optional[UsageBlock] = None
+
+
+class YouTubeLiveInfoData(BaseModel):
+    live: YouTubeLive
+    # The two below are present only with ``include_comments=True``.
+    # Latest chat messages, newest first (YouTube keeps about the last 70 available here).
+    # Empty for a live that has ended or whose chat is off.
+    comments: Optional[List[YouTubeLiveComment]] = None
+    # None when no message is pinned.
+    pinned_comment: Optional[YouTubeLivePinnedComment] = Field(None, alias="pinned_comment")
+
+
+class YouTubeLiveInfoResponse(BaseModel):
+    """One YouTube live, and with ``include_comments=True`` its latest chat messages (``get_youtube_live_info``)."""
+
+    status: str
+    data: YouTubeLiveInfoData
     usage: Optional[UsageBlock] = None
 
 
