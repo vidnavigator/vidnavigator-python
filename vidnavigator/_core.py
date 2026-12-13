@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/4.1.0"
+USER_AGENT = "vidnavigator-python/4.2.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -1059,6 +1059,62 @@ def get_youtube_live_info(
     )
     # It usually answers in 1-2 s, and the API asks for a client timeout of 60 s: the lists' minimum.
     return _youtube_list("/youtube/live/info", payload, include_usage, models.YouTubeLiveInfoResponse)
+
+
+# ---------------------------------------------------------------------------
+# Snapchat (no AI, answered at once)
+# ---------------------------------------------------------------------------
+
+def _snapchat(path: str, payload: Dict[str, Any], include_usage: bool, model_cls: Any) -> Request:
+    if include_usage:
+        payload["include_usage"] = True
+    return _json("POST", path, payload, model_cls)
+
+
+def search_snapchat(*, query: str, country: Optional[str] = None, include_usage: bool = False) -> Request:
+    """``/snapchat/search``. Only the given fields are sent."""
+    return _snapchat("/snapchat/search", _with_optional({"query": query}, country=country),
+                     include_usage, models.SnapchatSearchResponse)
+
+
+def get_snapchat_hashtag_videos(*, hashtag: str, include_usage: bool = False) -> Request:
+    """``/snapchat/hashtag``."""
+    return _snapchat("/snapchat/hashtag", {"hashtag": hashtag}, include_usage, models.SnapchatHashtagResponse)
+
+
+def get_snapchat_topic_videos(*, topic: str, include_usage: bool = False) -> Request:
+    """``/snapchat/topic``."""
+    return _snapchat("/snapchat/topic", {"topic": topic}, include_usage, models.SnapchatTopicResponse)
+
+
+def get_snapchat_trending_videos(
+    *,
+    country: Optional[str] = None,
+    max_results: Optional[int] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/snapchat/trending``. Only the given fields are sent."""
+    payload = _with_optional({}, country=country, max_results=max_results, cursor=cursor)
+    return _snapchat("/snapchat/trending", payload, include_usage, models.SnapchatTrendingResponse)
+
+
+def get_snapchat_place_snaps(*, place: str, include_usage: bool = False) -> Request:
+    """``/snapchat/geo/search``."""
+    return _snapchat("/snapchat/geo/search", {"place": place}, include_usage, models.SnapchatPlaceResponse)
+
+
+def get_snapchat_profile(*, username: str, include_snaps: bool = False, include_usage: bool = False) -> Request:
+    """``/snapchat/profile``. ``include_snaps`` is sent only when True."""
+    payload: Dict[str, Any] = {"username": username}
+    if include_snaps:
+        payload["include_snaps"] = True
+    return _snapchat("/snapchat/profile", payload, include_usage, models.SnapchatProfileResponse)
+
+
+def get_snapchat_video(*, url: str, include_usage: bool = False) -> Request:
+    """``/snapchat/video``."""
+    return _snapchat("/snapchat/video", {"url": url}, include_usage, models.SnapchatVideoResponse)
 
 
 def search_files(*, query: str, namespace_ids: Optional[List[str]] = None,

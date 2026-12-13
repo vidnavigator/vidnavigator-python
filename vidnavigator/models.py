@@ -471,6 +471,190 @@ class YouTubeLivePinnedComment(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Snapchat (/snapchat/*)
+# ---------------------------------------------------------------------------
+
+
+class SnapchatVideo(BaseModel):
+    """A Snapchat Spotlight video as Snapchat lists it: no AI analysis, no transcription.
+
+    A field Snapchat does not give for a video is ``None`` (``hashtags``, ``keywords`` and
+    ``blocked_countries`` are empty lists).
+    """
+
+    # Spotlight ID.
+    id: str
+    url: str
+    # Snapchat writes most titles itself, from what the video shows.
+    title: Optional[str] = None
+    # Snapchat's description of the video, written from what the video shows.
+    description: Optional[str] = None
+    # The creator's own caption, when there is one.
+    caption: Optional[str] = None
+    thumbnail: Optional[str] = None
+    # Address of the video file (MP4). Use it soon after the call, as Snapchat may change it.
+    video_url: Optional[str] = Field(None, alias="video_url")
+    # Length in seconds.
+    duration: Optional[int] = None
+    # When the video was posted.
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    views: Optional[int] = None
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    shares: Optional[int] = None
+    # The creator's username and display name.
+    creator: Optional[str] = None
+    creator_name: Optional[str] = Field(None, alias="creator_name")
+    creator_url: Optional[str] = Field(None, alias="creator_url")
+    # Hashtags of the caption or the title, without the "#".
+    hashtags: List[str] = Field(default_factory=list)
+    # Snapchat's keywords for the video: topics and hashtags.
+    keywords: List[str] = Field(default_factory=list)
+    # Countries where Snapchat does not show the video (ISO 3166-1 alpha-2 codes).
+    blocked_countries: List[str] = Field(default_factory=list)
+    # Address of the WebVTT transcript Snapchat made of the video, for the few videos that have one.
+    transcript_url: Optional[str] = Field(None, alias="transcript_url")
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    @_pre_validator("duration", "views", "likes", "comments", "shares", "width", "height")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+    @_pre_validator("hashtags", "keywords", "blocked_countries")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class SnapchatProfileResult(BaseModel):
+    """A public profile found by a Snapchat search."""
+
+    username: str
+    display_name: Optional[str] = Field(None, alias="display_name")
+    # The profile's bio.
+    description: Optional[str] = None
+    url: str
+    # Profile picture.
+    thumbnail: Optional[str] = None
+    subscriber_count: Optional[int] = Field(None, alias="subscriber_count")
+    # Snapchat marks the account as official.
+    is_official: Optional[bool] = Field(None, alias="is_official")
+    # The profile has a story to watch now.
+    has_story: Optional[bool] = Field(None, alias="has_story")
+
+    @_pre_validator("subscriber_count")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class SnapchatPlace(BaseModel):
+    """A place on Snapchat: a city, a region, a district, a landmark, a venue.
+
+    A search gives its ``id``, ``name``, ``address`` and ``url``; ``get_snapchat_place_snaps`` gives all its fields.
+    """
+
+    id: str
+    name: Optional[str] = None
+    category: Optional[str] = None
+    address: Optional[str] = None
+    locality: Optional[str] = None
+    region: Optional[str] = None
+    country: Optional[str] = None
+    # The place's own position (its center).
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    url: Optional[str] = None
+
+
+class SnapchatPlaceSnap(BaseModel):
+    """A public snap posted at a place. Snapchat gives no position for a snap, only the place's."""
+
+    id: str
+    # A Spotlight video: it has a ``url``, for ``get_snapchat_video``.
+    is_spotlight: bool = Field(False, alias="is_spotlight")
+    # The Spotlight's page. Spotlights only.
+    url: Optional[str] = None
+    thumbnail: Optional[str] = None
+    # Address of the video file (MP4).
+    video_url: Optional[str] = Field(None, alias="video_url")
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    # The username and display name of who posted it.
+    creator: Optional[str] = None
+    creator_name: Optional[str] = Field(None, alias="creator_name")
+    creator_url: Optional[str] = Field(None, alias="creator_url")
+
+
+class SnapchatRelatedAccount(BaseModel):
+    """A profile Snapchat shows as related to another."""
+
+    username: Optional[str] = None
+    display_name: Optional[str] = Field(None, alias="display_name")
+    url: Optional[str] = None
+
+
+class SnapchatProfile(BaseModel):
+    """A public Snapchat profile, as its page shows it."""
+
+    username: str
+    display_name: Optional[str] = Field(None, alias="display_name")
+    bio: Optional[str] = None
+    website: Optional[str] = None
+    # The location written on the profile by its owner.
+    address: Optional[str] = None
+    profile_picture: Optional[str] = Field(None, alias="profile_picture")
+    # The profile's cover image.
+    hero_image: Optional[str] = Field(None, alias="hero_image")
+    # "star" for a Snap Star.
+    badge: Optional[str] = None
+    subscriber_count: Optional[int] = Field(None, alias="subscriber_count")
+    url: str
+    # The profile has a story to watch now (``data.story``).
+    has_story: Optional[bool] = Field(None, alias="has_story")
+    # Profiles Snapchat shows as related.
+    related_accounts: List[SnapchatRelatedAccount] = Field(default_factory=list)
+
+    @_pre_validator("subscriber_count")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+    @_pre_validator("related_accounts")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class SnapchatSnap(BaseModel):
+    """One snap of a story or a highlight."""
+
+    id: str
+    # "video" or "image".
+    type: Optional[str] = None
+    # Address of the video file or the image.
+    media_url: str = Field(..., alias="media_url")
+    # How long an image is shown, in milliseconds.
+    duration_ms: Optional[int] = Field(None, alias="duration_ms")
+
+
+class SnapchatStory(BaseModel):
+    """A profile's current story, or one of its highlights (a story the creator saved on the profile)."""
+
+    id: str
+    # The highlight's title, when it has one.
+    title: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail: Optional[str] = None
+    # When its latest snap was posted.
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    snap_count: Optional[int] = Field(None, alias="snap_count")
+    # The snaps, oldest first. With ``include_snaps=True`` only.
+    snaps: Optional[List[SnapchatSnap]] = None
+
+
+# ---------------------------------------------------------------------------
 # Async jobs (shared by /transcribe, /watch, /extract, /tweet/statement and TikTok)
 # ---------------------------------------------------------------------------
 
@@ -1233,6 +1417,120 @@ class YouTubeLiveInfoResponse(BaseModel):
 
     status: str
     data: YouTubeLiveInfoData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatSearchData(BaseModel):
+    query: str
+    # Country of the results (ISO 3166-1 alpha-2, uppercase).
+    country: Optional[str] = None
+    videos: List[SnapchatVideo] = Field(default_factory=list)
+    profiles: List[SnapchatProfileResult] = Field(default_factory=list)
+    places: List[SnapchatPlace] = Field(default_factory=list)
+    # Related hashtags, as ``get_snapchat_hashtag_videos`` takes them.
+    related_hashtags: List[str] = Field(default_factory=list)
+    # Number of videos in this answer.
+    total_found: int = 0
+
+
+class SnapchatSearchResponse(BaseModel):
+    """Snapchat search results, without AI (``search_snapchat``)."""
+
+    status: str
+    data: SnapchatSearchData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatHashtagData(BaseModel):
+    hashtag: str
+    videos: List[SnapchatVideo] = Field(default_factory=list)
+    # Related topics, as ``get_snapchat_topic_videos`` takes them.
+    related_topics: List[str] = Field(default_factory=list)
+    total_found: int = 0
+
+
+class SnapchatHashtagResponse(BaseModel):
+    """The videos of a Snapchat hashtag (``get_snapchat_hashtag_videos``)."""
+
+    status: str
+    data: SnapchatHashtagData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatTopicData(BaseModel):
+    # The topic as Snapchat writes it in its address ("real-madrid").
+    topic: str
+    videos: List[SnapchatVideo] = Field(default_factory=list)
+    related_topics: List[str] = Field(default_factory=list)
+    total_found: int = 0
+
+
+class SnapchatTopicResponse(BaseModel):
+    """The videos of a Snapchat topic (``get_snapchat_topic_videos``)."""
+
+    status: str
+    data: SnapchatTopicData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatTrendingData(BaseModel):
+    country: Optional[str] = None
+    videos: List[SnapchatVideo] = Field(default_factory=list)
+    total_found: int = 0
+    # Send it as ``cursor`` for the next videos; None at the end of the feed.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class SnapchatTrendingResponse(BaseModel):
+    """Snapchat's Spotlight feed for a country (``get_snapchat_trending_videos``)."""
+
+    status: str
+    data: SnapchatTrendingData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatPlaceData(BaseModel):
+    place: SnapchatPlace
+    snaps: List[SnapchatPlaceSnap] = Field(default_factory=list)
+    # Other places the name matches.
+    other_places: List[SnapchatPlace] = Field(default_factory=list)
+    total_found: int = 0
+
+
+class SnapchatPlaceResponse(BaseModel):
+    """The latest public snaps posted at a place (``get_snapchat_place_snaps``)."""
+
+    status: str
+    data: SnapchatPlaceData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatProfileData(BaseModel):
+    profile: SnapchatProfile
+    spotlights: List[SnapchatVideo] = Field(default_factory=list)
+    # The current story; None when there is none.
+    story: Optional[SnapchatStory] = None
+    # Stories saved on the profile.
+    highlights: List[SnapchatStory] = Field(default_factory=list)
+
+
+class SnapchatProfileResponse(BaseModel):
+    """A public Snapchat profile, its Spotlights, story and highlights (``get_snapchat_profile``)."""
+
+    status: str
+    data: SnapchatProfileData
+    usage: Optional[UsageBlock] = None
+
+
+class SnapchatVideoData(BaseModel):
+    video: SnapchatVideo
+
+
+class SnapchatVideoResponse(BaseModel):
+    """One Snapchat Spotlight video (``get_snapchat_video``)."""
+
+    status: str
+    data: SnapchatVideoData
     usage: Optional[UsageBlock] = None
 
 

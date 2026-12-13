@@ -1523,6 +1523,173 @@ class VidNavigatorClient:
             include_usage=include_usage,
         ))
 
+    def search_snapchat(
+        self,
+        *,
+        query: str,
+        country: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.SnapchatSearchResponse:
+        """Search Snapchat by keyword, right away (no job, no AI).
+
+        Returns Spotlight videos (``data.videos``, about 20), public profiles,
+        places and related hashtags, as snapchat.com's search shows them to a
+        visitor from *country*. One page per search: there is no next page.
+
+        Parameters
+        ----------
+        query:
+            Words to search.
+        country:
+            Country whose Snapchat results you get (ISO 3166-1 alpha-2,
+            lowercase or uppercase). The API's default: ``FR``.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        A place found here goes to :meth:`get_snapchat_place_snaps`, a profile
+        to :meth:`get_snapchat_profile`, a hashtag to
+        :meth:`get_snapchat_hashtag_videos`. ``ServerError`` (502,
+        ``snapchat_unavailable``) means Snapchat did not answer: retry later.
+        """
+        return self._call(_core.search_snapchat(
+            query=query, country=country, include_usage=include_usage,
+        ))
+
+    def get_snapchat_hashtag_videos(
+        self,
+        *,
+        hashtag: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatHashtagResponse:
+        """Get the Spotlight videos of a Snapchat hashtag (about 30), right away, without AI.
+
+        *hashtag* is one hashtag, with or without its ``#``. Snapchat makes a
+        page for some hashtags only: for the others,
+        :class:`~vidnavigator.NotFoundError` (``hashtag_not_found``) is raised;
+        :meth:`search_snapchat` with the same word finds their videos.
+        ``data.related_topics`` goes to :meth:`get_snapchat_topic_videos`.
+        """
+        return self._call(_core.get_snapchat_hashtag_videos(
+            hashtag=hashtag, include_usage=include_usage,
+        ))
+
+    def get_snapchat_topic_videos(
+        self,
+        *,
+        topic: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatTopicResponse:
+        """Get the Spotlight videos of a Snapchat topic (about 20 to 25) and its related topics, right away, without AI.
+
+        *topic* is words (``"real madrid"``), the topic as written in its
+        address (``"real-madrid"``) or its URL
+        (``"https://www.snapchat.com/topic/real-madrid"``). An unknown topic
+        raises :class:`~vidnavigator.NotFoundError` (``topic_not_found``).
+        """
+        return self._call(_core.get_snapchat_topic_videos(
+            topic=topic, include_usage=include_usage,
+        ))
+
+    def get_snapchat_trending_videos(
+        self,
+        *,
+        country: Optional[str] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.SnapchatTrendingResponse:
+        """Get Snapchat's Spotlight feed for a country: the videos Snapchat recommends there now, right away, without AI.
+
+        Parameters
+        ----------
+        country:
+            The country of the feed (ISO 3166-1 alpha-2). The API's default: ``US``.
+        max_results:
+            Number of videos, 1-100 (the API's default: 20).
+        cursor:
+            The ``data.next_cursor`` of the previous call, for the next videos.
+            The country travels in it. ``next_cursor`` is ``None`` at the end
+            of the feed, or after about 1,000 videos.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        The feed gives no duration, keywords or blocked countries:
+        :meth:`get_snapchat_video` gives them for one video.
+        """
+        return self._call(_core.get_snapchat_trending_videos(
+            country=country, max_results=max_results, cursor=cursor, include_usage=include_usage,
+        ))
+
+    def get_snapchat_place_snaps(
+        self,
+        *,
+        place: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatPlaceResponse:
+        """Get the latest public snaps posted at a place (a city, a district, a landmark), right away, without AI.
+
+        *place* is the place's name (the first place Snapchat finds for it; the
+        others are in ``data.other_places``), its page URL
+        (``https://www.snapchat.com/place/london/<id>``) or its ID.
+        :meth:`search_snapchat` finds places too. Snapchat gives the place's
+        position, not the snaps'. A place that is not found raises
+        :class:`~vidnavigator.NotFoundError` (``place_not_found``).
+        """
+        return self._call(_core.get_snapchat_place_snaps(
+            place=place, include_usage=include_usage,
+        ))
+
+    def get_snapchat_profile(
+        self,
+        *,
+        username: str,
+        include_snaps: bool = False,
+        include_usage: bool = False,
+    ) -> models.SnapchatProfileResponse:
+        """Get a public Snapchat profile (a creator, a public figure, a business), right away, without AI.
+
+        ``data`` has the ``profile``, its ``spotlights`` (videos), its current
+        ``story`` (``None`` when there is none) and its ``highlights``.
+
+        Parameters
+        ----------
+        username:
+            The username, ``@username`` or the profile's URL
+            (``https://www.snapchat.com/@username``).
+        include_snaps:
+            Give the snaps (the address of each image and video) of the story
+            and of each highlight. Default ``False``.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        A profile that does not exist raises
+        :class:`~vidnavigator.NotFoundError` (``profile_not_found``).
+        """
+        return self._call(_core.get_snapchat_profile(
+            username=username, include_snaps=include_snaps, include_usage=include_usage,
+        ))
+
+    def get_snapchat_video(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatVideoResponse:
+        """Get one Snapchat Spotlight video's details, right away, without AI.
+
+        *url* is a Spotlight link (``https://www.snapchat.com/spotlight/...``,
+        ``https://www.snapchat.com/@username/spotlight/...``) or a share link
+        that leads to one. ``data.video`` has the title, the creator's caption,
+        Snapchat's description, date, length, counts, creator, the address of
+        the video file and, when Snapchat made one, of its transcript. A video
+        that does not exist raises :class:`~vidnavigator.NotFoundError`
+        (``video_not_found``); a link that is not a Spotlight,
+        :class:`~vidnavigator.BadRequestError` (``invalid_url``).
+        """
+        return self._call(_core.get_snapchat_video(
+            url=url, include_usage=include_usage,
+        ))
+
     def search_files(
         self,
         *,
