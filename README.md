@@ -1200,14 +1200,14 @@ print(place.data.place.name, place.data.place.latitude, place.data.place.longitu
 for snap in place.data.snaps:
     print(snap.creator, snap.published_at, snap.video_url, snap.url)   # url: Spotlights only (snap.is_spotlight)
 
-profile = client.get_snapchat_profile(username="carmmieecat", include_snaps=True)
+profile = client.get_snapchat_profile(username="example_user", include_snaps=True)
 print(profile.data.profile.display_name, profile.data.profile.subscriber_count)
 if profile.data.story:
     print([snap.media_url for snap in profile.data.story.snaps])
 for highlight in profile.data.highlights:
     print(highlight.title, highlight.snap_count)
 
-video = client.get_snapchat_video(url="https://www.snapchat.com/@carmmieecat/spotlight/...").data.video
+video = client.get_snapchat_video(url="https://www.snapchat.com/@example_user/spotlight/...").data.video
 print(video.title, video.caption, video.duration, video.likes, video.hashtags, video.blocked_countries)
 ```
 

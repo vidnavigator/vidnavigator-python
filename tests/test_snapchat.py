@@ -32,8 +32,8 @@ from vidnavigator.models import (
 BASE = "https://api.test/v1"
 
 VIDEO = {
-    "id": "W7_EDlXWTBiXAEEniNoMPwAAYY3Nkbm1vZG1l",
-    "url": "https://www.snapchat.com/@footbhall/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYY3Nkbm1vZG1l",
+    "id": "W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ",
+    "url": "https://www.snapchat.com/@example_user/spotlight/W7_EDlXWTBiXAEEniNoMPwAAYZXhhbXBsZQGaAAAAAAGaAAAAAAAAAAAAAQ",
     "title": "Players copy a celebratory run",
     "description": "Football players run in a line.",
     "caption": "what a run #football",
@@ -45,9 +45,9 @@ VIDEO = {
     "likes": 61370,
     "comments": 212,
     "shares": 3479,
-    "creator": "footbhall",
-    "creator_name": "Football Edits",
-    "creator_url": "https://www.snapchat.com/@footbhall",
+    "creator": "example_user",
+    "creator_name": "Example User",
+    "creator_url": "https://www.snapchat.com/@example_user",
     "hashtags": ["football"],
     "keywords": ["football", "real madrid"],
     "blocked_countries": ["CN"],
@@ -72,8 +72,8 @@ def ok(data, usage=False):
 
 SEARCH = ok({
     "query": "football", "country": "FR", "videos": [VIDEO],
-    "profiles": [{"username": "footbhall", "display_name": "Football Edits", "description": "Edits",
-                  "url": "https://www.snapchat.com/@footbhall", "subscriber_count": 60828,
+    "profiles": [{"username": "example_user", "display_name": "Example User", "description": "Edits",
+                  "url": "https://www.snapchat.com/@example_user", "subscriber_count": 60828,
                   "is_official": False, "has_story": True}],
     "places": [{"id": PLACE["id"], "name": "London", "address": "London, England", "url": PLACE["url"]}],
     "related_hashtags": ["soccer"], "total_found": 1,
@@ -91,8 +91,8 @@ GEO = ok({
     "other_places": [{"id": "p2", "name": "London Bridge"}], "total_found": 2,
 })
 PROFILE = ok({
-    "profile": {"username": "carmmieecat", "display_name": "Carmmiee", "bio": "hi", "badge": "star",
-                "subscriber_count": 624100, "url": "https://www.snapchat.com/@carmmieecat",
+    "profile": {"username": "example_user", "display_name": "Example User", "bio": "hi", "badge": "star",
+                "subscriber_count": 624100, "url": "https://www.snapchat.com/@example_user",
                 "has_story": True,
                 "related_accounts": [{"username": "other", "display_name": "Other",
                                       "url": "https://www.snapchat.com/@other"}]},
@@ -122,10 +122,10 @@ CASES = [
      SnapchatTrendingResponse),
     ("get_snapchat_place_snaps", {"place": "London"}, "/snapchat/geo/search", {"place": "London"}, GEO,
      SnapchatPlaceResponse),
-    ("get_snapchat_profile", {"username": "carmmieecat"}, "/snapchat/profile", {"username": "carmmieecat"},
+    ("get_snapchat_profile", {"username": "example_user"}, "/snapchat/profile", {"username": "example_user"},
      PROFILE, SnapchatProfileResponse),
-    ("get_snapchat_profile", {"username": "@carmmieecat", "include_snaps": True}, "/snapchat/profile",
-     {"username": "@carmmieecat", "include_snaps": True}, PROFILE, SnapchatProfileResponse),
+    ("get_snapchat_profile", {"username": "@example_user", "include_snaps": True}, "/snapchat/profile",
+     {"username": "@example_user", "include_snaps": True}, PROFILE, SnapchatProfileResponse),
     ("get_snapchat_video", {"url": VIDEO["url"]}, "/snapchat/video", {"url": VIDEO["url"]}, VIDEO_RAW,
      SnapchatVideoResponse),
 ]
@@ -169,8 +169,8 @@ def test_sends_only_the_given_fields(client, method, kwargs, path, body, answer,
 
 def test_include_snaps_false_is_not_sent(client):
     with patch.object(client, "_request", return_value=PROFILE) as req:
-        client.get_snapchat_profile(username="carmmieecat", include_snaps=False)
-    assert req.call_args.kwargs["json_body"] == {"username": "carmmieecat"}
+        client.get_snapchat_profile(username="example_user", include_snaps=False)
+    assert req.call_args.kwargs["json_body"] == {"username": "example_user"}
 
 
 @pytest.mark.parametrize("method, args", [
@@ -199,9 +199,9 @@ def test_parses_a_search(client):
     assert video.id == VIDEO["id"] and video.views == 635649 and video.duration == 9
     assert video.published_at == datetime(2026, 8, 29, 11, 24, 58, 205000, tzinfo=timezone.utc)
     assert video.hashtags == ["football"] and video.blocked_countries == ["CN"]
-    assert video.creator_name == "Football Edits" and video.transcript_url == "https://example.com/t.vtt"
+    assert video.creator_name == "Example User" and video.transcript_url == "https://example.com/t.vtt"
     profile = data.profiles[0]
-    assert profile.username == "footbhall" and profile.subscriber_count == 60828 and profile.has_story is True
+    assert profile.username == "example_user" and profile.subscriber_count == 60828 and profile.has_story is True
     assert data.places[0].name == "London" and data.places[0].latitude is None
     assert data.related_hashtags == ["soccer"]
     assert resp.usage.total_credits == 0.005
@@ -242,7 +242,7 @@ def test_parses_the_snaps_of_a_place(client):
 
 def test_parses_a_profile_with_its_snaps(client):
     with patch.object(client, "_request", return_value=PROFILE):
-        resp = client.get_snapchat_profile(username="carmmieecat", include_snaps=True)
+        resp = client.get_snapchat_profile(username="example_user", include_snaps=True)
     data = resp.data
     assert data.profile.badge == "star" and data.profile.related_accounts[0].username == "other"
     assert data.spotlights[0].id == VIDEO["id"]
@@ -314,7 +314,7 @@ def test_async_sends_the_same_bodies_and_parses_the_same_models():
     results = _async_run(api, calls)
     assert [type(r) for r in results] == [c[5] for c in CASES]
     assert sent == [("/v1" + c[2], c[3]) for c in CASES]
-    assert results[0].data.videos[0].views == 635649 and results[-1].data.video.creator == "footbhall"
+    assert results[0].data.videos[0].views == 635649 and results[-1].data.video.creator == "example_user"
 
 
 def test_async_include_usage_and_errors():
