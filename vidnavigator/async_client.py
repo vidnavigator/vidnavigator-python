@@ -1035,6 +1035,108 @@ class AsyncVidNavigatorClient:
             include_usage=include_usage,
         ))
 
+    async def search_snapchat(
+        self,
+        *,
+        query: str,
+        country: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.SnapchatSearchResponse:
+        """Search Snapchat by keyword, right away (no job, no AI).
+
+        See :meth:`VidNavigatorClient.search_snapchat`.
+        """
+        return await self._call(_core.search_snapchat(
+            query=query, country=country, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_hashtag_videos(
+        self,
+        *,
+        hashtag: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatHashtagResponse:
+        """Get the Spotlight videos of a Snapchat hashtag (about 30), right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_hashtag_videos`.
+        """
+        return await self._call(_core.get_snapchat_hashtag_videos(
+            hashtag=hashtag, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_topic_videos(
+        self,
+        *,
+        topic: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatTopicResponse:
+        """Get the Spotlight videos of a Snapchat topic (about 20 to 25) and its related topics, right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_topic_videos`.
+        """
+        return await self._call(_core.get_snapchat_topic_videos(
+            topic=topic, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_trending_videos(
+        self,
+        *,
+        country: Optional[str] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.SnapchatTrendingResponse:
+        """Get Snapchat's Spotlight feed for a country: the videos Snapchat recommends there now, right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_trending_videos`.
+        """
+        return await self._call(_core.get_snapchat_trending_videos(
+            country=country, max_results=max_results, cursor=cursor, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_place_snaps(
+        self,
+        *,
+        place: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatPlaceResponse:
+        """Get the latest public snaps posted at a place (a city, a district, a landmark), right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_place_snaps`.
+        """
+        return await self._call(_core.get_snapchat_place_snaps(
+            place=place, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_profile(
+        self,
+        *,
+        username: str,
+        include_snaps: bool = False,
+        include_usage: bool = False,
+    ) -> models.SnapchatProfileResponse:
+        """Get a public Snapchat profile (a creator, a public figure, a business), right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_profile`.
+        """
+        return await self._call(_core.get_snapchat_profile(
+            username=username, include_snaps=include_snaps, include_usage=include_usage,
+        ))
+
+    async def get_snapchat_video(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.SnapchatVideoResponse:
+        """Get one Snapchat Spotlight video's details, right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_snapchat_video`.
+        """
+        return await self._call(_core.get_snapchat_video(
+            url=url, include_usage=include_usage,
+        ))
+
     async def search_files(
         self,
         *,

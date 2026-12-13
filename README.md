@@ -14,6 +14,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
 - **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription)
+- **Snapchat:** [Search, hashtags, topics, trending, places, profiles and videos](#snapchat)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -32,6 +33,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | One YouTube live: live or not, its viewers, and the latest messages of its chat | Yes | -- |
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
+| Snapchat Spotlight videos, profiles and places, without AI | Yes | -- |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
 | TikTok and YouTube LIVE transcription in real time | Yes | -- |
 | Tweet claim analysis | Yes | -- |
@@ -145,6 +147,7 @@ for scene in resp.data.scenes:
 | Find YouTube videos about a topic, ranked by an AI analysis of their transcripts | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
 | Check one YouTube live or channel, with the latest messages of its chat | `get_youtube_live_info` | immediately |
+| Search Snapchat, or read a hashtag, topic, trending feed, place, profile or Spotlight video | `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1159,6 +1162,64 @@ Billing: 1 `residential_request` per call, with or without `include_comments`. N
 
 ---
 
+## Snapchat
+
+Seven methods read Snapchat's public pages and return right away (no job, no AI). They give Spotlight videos as Snapchat lists them: titles, captions, counts, creators, the address of the video file. They do not analyse or transcribe the videos.
+
+| Method | What it returns | Main parameters |
+|---|---|---|
+| `search_snapchat` | Spotlight videos (about 20), public profiles, places and related hashtags for a keyword. One page: there is no next page | `query`, `country` (ISO 3166-1 alpha-2, lowercase or uppercase; the API's default is `FR`) |
+| `get_snapchat_hashtag_videos` | The Spotlight videos of a hashtag (about 30) and its related topics | `hashtag`, with or without `#` |
+| `get_snapchat_topic_videos` | The Spotlight videos of a topic (about 20 to 25) and its related topics | `topic`: words (`"real madrid"`), its address form (`"real-madrid"`) or its URL |
+| `get_snapchat_trending_videos` | Snapchat's Spotlight feed for a country, page by page | `country` (default `US`), `max_results` (1-100, default 20), `cursor` |
+| `get_snapchat_place_snaps` | The latest public snaps posted at a place, and the other places the name matches | `place`: a name, a page URL or an ID |
+| `get_snapchat_profile` | A public profile, its Spotlights, its current story and its highlights | `username` (`"name"`, `"@name"` or the profile URL), `include_snaps` (the address of each snap of the story and the highlights) |
+| `get_snapchat_video` | One Spotlight video's details | `url`: a Spotlight link or a share link that leads to one |
+
+Every method takes its parameters by name, and `include_usage=True` to attach a per-call `usage` block. Only the parameters you give are sent.
+
+```python
+search = client.search_snapchat(query="football", country="GB")
+for video in search.data.videos:
+    print(video.creator, video.views, video.title, video.video_url)
+for profile in search.data.profiles:
+    print(profile.username, profile.subscriber_count)
+for place in search.data.places:
+    print(place.name, place.address)           # then get_snapchat_place_snaps(place=place.id)
+
+hashtag = client.get_snapchat_hashtag_videos(hashtag="football")   # search.data.related_hashtags
+topic = client.get_snapchat_topic_videos(topic="real madrid")      # hashtag.data.related_topics
+
+# The feed of a country, page by page
+page = client.get_snapchat_trending_videos(country="US", max_results=50)
+while page.data.next_cursor:
+    page = client.get_snapchat_trending_videos(cursor=page.data.next_cursor)  # the country travels in the cursor
+
+place = client.get_snapchat_place_snaps(place="London")
+print(place.data.place.name, place.data.place.latitude, place.data.place.longitude)
+for snap in place.data.snaps:
+    print(snap.creator, snap.published_at, snap.video_url, snap.url)   # url: Spotlights only (snap.is_spotlight)
+
+profile = client.get_snapchat_profile(username="example_user", include_snaps=True)
+print(profile.data.profile.display_name, profile.data.profile.subscriber_count)
+if profile.data.story:
+    print([snap.media_url for snap in profile.data.story.snaps])
+for highlight in profile.data.highlights:
+    print(highlight.title, highlight.snap_count)
+
+video = client.get_snapchat_video(url="https://www.snapchat.com/@example_user/spotlight/...").data.video
+print(video.title, video.caption, video.duration, video.likes, video.hashtags, video.blocked_countries)
+```
+
+- **A video** (`SnapchatVideo`) has `id`, `url`, `title` and `description` (Snapchat writes most titles and descriptions itself, from what the video shows), `caption` (the creator's own, when there is one), `thumbnail`, `video_url` (the MP4 file: use it soon after the call, as Snapchat may change it), `duration` (seconds), `published_at`, `views`, `likes`, `comments`, `shares`, `creator`, `creator_name`, `creator_url`, `hashtags`, `keywords`, `blocked_countries` (where Snapchat does not show it), `transcript_url` (a WebVTT transcript, for the few videos that have one), `width` and `height`. A field Snapchat does not give is `None`, or `[]` for the lists. The trending feed gives no `duration`, `keywords` or `blocked_countries`: `get_snapchat_video` gives them for one video.
+- **Pages.** `get_snapchat_trending_videos` returns up to 100 videos per call; `data.next_cursor` is the `cursor` of the next call, and is `None` at the end of the feed (or after about 1,000 videos). The other methods return one page.
+- **Places.** `get_snapchat_place_snaps` returns the latest public snaps at a place (usually 20 to 30 of the last hours for a big city, older ones for a quieter place, none for some regions). Snapchat gives the place's position (`latitude`, `longitude`), not the snaps'. When a name matches several places, the first is `data.place` and the others are `data.other_places`.
+- **Hashtags and topics.** Snapchat makes a page for some hashtags only: for the others, `search_snapchat` with the same word finds their videos.
+
+Errors: `NotFoundError` with `error_code` `"hashtag_not_found"`, `"topic_not_found"`, `"place_not_found"`, `"profile_not_found"` or `"video_not_found"`; `BadRequestError` (`"invalid_url"`) for a `get_snapchat_video` link that is not a Spotlight; `ServerError` with `error_code == "snapchat_unavailable"` (502) when Snapchat does not answer: retry later. With the [async client](#async-client): `await client.search_snapchat(...)`, and the same for the six others.
+
+---
+
 ## TikTok Profile Scraping
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
@@ -1633,7 +1694,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -1714,7 +1775,7 @@ except VidNavigatorError as exc:
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
-| `NotFoundError` | 404 | Resource not found, including an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
+| `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
@@ -1723,7 +1784,7 @@ except VidNavigatorError as exc:
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1770,6 +1831,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 4.2.0
+
+- **[Snapchat](#snapchat):** seven methods on both clients, answered right away, without AI: `search_snapchat` (videos, profiles, places and related hashtags for a keyword, for a `country`), `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos` (a country's Spotlight feed, with `cursor`), `get_snapchat_place_snaps`, `get_snapchat_profile` (with `include_snaps`) and `get_snapchat_video`. New models: `SnapchatVideo`, `SnapchatProfileResult`, `SnapchatPlace`, `SnapchatPlaceSnap`, `SnapchatProfile`, `SnapchatStory`, `SnapchatSnap` and one response per method.
+- `openapi.json` copied from the API.
 
 ## What's new in 4.1.0
 
