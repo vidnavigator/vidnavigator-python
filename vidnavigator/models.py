@@ -133,31 +133,6 @@ def _coerce_person_place_list(
     ]
 
 
-class VideoSearchResult(BaseModel):
-    title: Optional[str] = None
-    url: Optional[str] = None
-    description: Optional[str] = None
-    thumbnail: Optional[str] = None
-    channel: Optional[str] = None
-    published_date: Optional[str] = Field(None, alias="published_date")
-    duration: Optional[float] = None
-    views: Optional[int] = None
-    likes: Optional[int] = None
-    relevance_score: Optional[float] = Field(None, alias="relevance_score")
-    transcript_summary: Optional[str] = Field(None, alias="transcript_summary")
-    people: Optional[List[Any]] = None
-    places: Optional[List[Any]] = None
-    key_subjects: Optional[List[Any]] = Field(None, alias="key_subjects")
-    timestamp: Optional[float] = None
-    relevant_text: Optional[str] = Field(None, alias="relevant_text")
-    query_relevance: Optional[str] = Field(None, alias="query_relevance")
-
-    @_pre_validator("people", "places", "key_subjects")
-    @classmethod
-    def _coerce_lists(cls, v):
-        return _coerce_person_place_list(v)
-
-
 class FileSearchResult(BaseModel):
     id: Optional[str] = None
     name: Optional[str] = None
@@ -346,8 +321,14 @@ class YouTubeListedVideo(BaseModel):
     # For a live broadcast: the people watching now.
     live_viewers: Optional[int] = Field(None, alias="live_viewers")
     # When the video was published, as YouTube writes it, in English and relative to now:
-    # "3 days ago", "Streamed 2 hours ago". ``get_transcript`` gives the exact date of a video.
+    # "3 days ago", "Streamed 2 hours ago". With ``analyze=True``, ``published_date`` gives the
+    # exact day; so does ``get_transcript``.
     published_text: Optional[str] = Field(None, alias="published_text")
+    # When the video was published, estimated from ``published_text`` at the time of the answer
+    # (ISO 8601, UTC, to the minute, e.g. "2026-12-17T21:14:00Z"): off by up to one unit of that
+    # text, an hour for "3 hours ago", a year for "2 years ago". None when YouTube writes no age
+    # (a live broadcast, an upcoming one).
+    published_at: Optional[str] = Field(None, alias="published_at")
     # Channel name. None for a Short found by a search.
     channel: Optional[str] = None
     channel_id: Optional[str] = Field(None, alias="channel_id")
@@ -362,6 +343,39 @@ class YouTubeListedVideo(BaseModel):
     @_pre_validator("duration", "views", "live_viewers")
     @classmethod
     def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class YouTubeAnalyzedVideo(YouTubeListedVideo):
+    """A video of ``search_youtube(..., analyze=True)``: the video as YouTube lists it
+    (every field of :class:`YouTubeListedVideo`), with what its own page gives and the
+    analysis of what it says against the query.
+
+    ``duration`` and ``views`` are the video's own, exact. In partial results (credits
+    ran out mid-analysis), a video not analysed yet has its listed fields only: the
+    fields below are ``None``.
+    """
+
+    likes: Optional[int] = None
+    # The day the video was published, as its page gives it: "2026-12-17".
+    published_date: Optional[str] = Field(None, alias="published_date")
+    # How well the video answers the query, from 0 to 1.
+    relevance_score: Optional[float] = Field(None, alias="relevance_score")
+    # What the video says, in a few sentences.
+    transcript_summary: Optional[str] = Field(None, alias="transcript_summary")
+    # The people and places mentioned, by name, and the main subjects, in a few words each.
+    people: Optional[List[str]] = None
+    places: Optional[List[str]] = None
+    key_subjects: Optional[List[str]] = Field(None, alias="key_subjects")
+    # Where the best moment for the query starts, in seconds, and what is said there.
+    timestamp: Optional[float] = None
+    relevant_text: Optional[str] = Field(None, alias="relevant_text")
+    # How the video answers the query.
+    query_relevance: Optional[str] = Field(None, alias="query_relevance")
+
+    @_pre_validator("likes")
+    @classmethod
+    def _coerce_likes(cls, v):
         return _coerce_optional_int(v)
 
 
@@ -1348,23 +1362,38 @@ class TranscribeAllVideosResponse(BaseModel):
     usage: Optional[UsageBlock] = None
 
 
-class VideoSearchData(BaseModel):
-    results: List[VideoSearchResult]
+class YouTubeSearchAnalyzedData(BaseModel):
+    # Ranked: the best matches first or, with focus="popularity", the videos that answer
+    # the query, most viewed first.
+    results: List[YouTubeAnalyzedVideo] = Field(default_factory=list)
     query: str
+    # Number of results in this answer.
     total_found: int = Field(alias="total_found")
+    # Pass it as ``cursor``, with ``analyze=True``, to analyse the next results; None when
+    # YouTube has no more.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+    # Why the first video is the best match. Empty with focus="popularity".
     explanation: Optional[str] = None
 
 
-class VideoSearchResponse(BaseModel):
-    """The AI search (``search_youtube(..., analyze=True)``).
+class YouTubeSearchAnalyzedResponse(BaseModel):
+    """YouTube's search results, each video analysed against the query (``search_youtube(..., analyze=True)``).
 
-    ``status`` is ``"partial"`` when credits ran out mid-search: ``data`` then holds the
-    videos analysed so far and ``error_code`` is ``"insufficient_credits_video_search"``."""
+    ``status`` is ``"partial"`` when credits ran out mid-analysis: ``data`` then holds the
+    videos found, with their analysis when it was done, and ``error_code`` is
+    ``"insufficient_credits_video_search"``."""
 
     status: str
-    data: VideoSearchData
+    data: YouTubeSearchAnalyzedData
     usage: Optional[UsageBlock] = None
     error_code: Optional[str] = Field(None, alias="error_code")
+    message: Optional[str] = None
+
+
+# The names before 5.0, kept as aliases of the 5.0 models.
+VideoSearchResult = YouTubeAnalyzedVideo
+VideoSearchData = YouTubeSearchAnalyzedData
+VideoSearchResponse = YouTubeSearchAnalyzedResponse
 
 
 class YouTubeSearchListData(BaseModel):
