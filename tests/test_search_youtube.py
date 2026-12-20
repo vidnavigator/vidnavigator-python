@@ -226,10 +226,15 @@ def test_only_the_search_with_analysis_returns_partial_results(client):
 # Models and types
 # ---------------------------------------------------------------------------
 
-def test_the_names_before_5_0_are_aliases_of_the_new_models():
-    assert models.VideoSearchResponse is YouTubeSearchAnalyzedResponse
-    assert models.VideoSearchData is models.YouTubeSearchAnalyzedData
-    assert models.VideoSearchResult is YouTubeAnalyzedVideo
+def test_the_names_before_5_0_are_removed():
+    """No aliases: each old name has its 5.0 model."""
+    renamed = {
+        "VideoSearchResponse": "YouTubeSearchAnalyzedResponse",
+        "VideoSearchData": "YouTubeSearchAnalyzedData",
+        "VideoSearchResult": "YouTubeAnalyzedVideo",
+    }
+    for old, new in renamed.items():
+        assert not hasattr(models, old) and hasattr(models, new), (old, new)
 
 
 def test_a_listed_video_without_an_age_has_no_published_at():

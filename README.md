@@ -1838,13 +1838,13 @@ One client can be reused for any number of calls. If you use threads, create one
 
 - **Breaking: `search_youtube(..., analyze=True)` is the same search as without `analyze`, plus the analysis.** It takes the same parameters (`upload_date`, `type`, `length`, `features`, `include_shorts`, `country`, `cursor`...), returns the same pages, and gives the next ones with `data.next_cursor`, to send back with `analyze=True`. See [Search YouTube](#search-youtube).
 - **Breaking: `use_enhanced_search`, `start_year`, `end_year` and `duration` are removed**, and so are the `focus` values `"recency"` and `"brevity"`: the API no longer takes them. One of the four parameters raises `TypeError`; `focus="recency"` or `"brevity"` is refused by the API (`BadRequestError`, `invalid_parameter`). See the migration below.
-- **Breaking: each analysed video is a `YouTubeAnalyzedVideo`:** the `YouTubeListedVideo` of the search (`id`, `published_text`, `published_at`, `is_short`, `channel_id`...) with `likes`, `published_date` (the exact day, `"2026-12-17"`) and the analysis. `people`, `places` and `key_subjects` are lists of strings. The response is a `YouTubeSearchAnalyzedResponse`, with `data.next_cursor`. `VideoSearchResponse`, `VideoSearchData` and `VideoSearchResult` remain, as other names of `YouTubeSearchAnalyzedResponse`, `YouTubeSearchAnalyzedData` and `YouTubeAnalyzedVideo`.
+- **Breaking: each analysed video is a `YouTubeAnalyzedVideo`:** the `YouTubeListedVideo` of the search (`id`, `published_text`, `published_at`, `is_short`, `channel_id`...) with `likes`, `published_date` (the exact day, `"2026-12-17"`) and the analysis. `people`, `places` and `key_subjects` are lists of strings. The response is a `YouTubeSearchAnalyzedResponse`, with `data.next_cursor`. `VideoSearchResponse`, `VideoSearchData` and `VideoSearchResult` are removed: see the migration below.
 - **Partial results** (credits ran out mid-analysis) keep working: the videos found are returned with `status == "partial"`, those not analysed yet with their listed fields only.
 - **`published_at`** on every `YouTubeListedVideo` (search results, live broadcasts, channel videos): when the video was published, estimated from `published_text` at the time of the answer (UTC, to the minute), off by up to one unit of that text. `None` when YouTube writes no age (a live broadcast, an upcoming one).
 - The parameters of one mode no longer raise `ValueError` in the other: both take the same ones. Only the parameters you pass are sent, and `analyze` with every search. The client waits at least a minute for a search with analysis, as for the search alone.
 - `openapi.json` copied from the API.
 
-**Migration:** with `analyze=True`,
+**Migration:** the parameters of `search_youtube(..., analyze=True)`, its results and the renamed models:
 
 | In 4.x | In 5.0 |
 |---|---|
@@ -1854,6 +1854,9 @@ One client can be reused for any number of calls. If you use threads, create one
 | `focus="brevity"` | `length="short"` |
 | `use_enhanced_search=` | Nothing: leave it out |
 | `r.people[0].name` (and `places`, `key_subjects`) | `r.people[0]`: the name itself |
+| `vidnavigator.models.VideoSearchResponse` | `vidnavigator.models.YouTubeSearchAnalyzedResponse` |
+| `vidnavigator.models.VideoSearchData` | `vidnavigator.models.YouTubeSearchAnalyzedData` |
+| `vidnavigator.models.VideoSearchResult` | `vidnavigator.models.YouTubeAnalyzedVideo` |
 
 ```python
 # 4.x

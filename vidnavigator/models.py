@@ -1390,12 +1390,6 @@ class YouTubeSearchAnalyzedResponse(BaseModel):
     message: Optional[str] = None
 
 
-# The names before 5.0, kept as aliases of the 5.0 models.
-VideoSearchResult = YouTubeAnalyzedVideo
-VideoSearchData = YouTubeSearchAnalyzedData
-VideoSearchResponse = YouTubeSearchAnalyzedResponse
-
-
 class YouTubeSearchListData(BaseModel):
     results: List[YouTubeListedVideo] = Field(default_factory=list)
     query: str
