@@ -21,7 +21,7 @@ from vidnavigator.exceptions import (
     ServerError,
     VidNavigatorError,
 )
-from vidnavigator.models import VideoSearchResponse
+from vidnavigator.models import YouTubeSearchAnalyzedResponse
 
 from .helpers import YOUTUBE_SEARCH_NO_CREDITS, partial_youtube_search
 
@@ -187,13 +187,14 @@ def test_system_overload_keeps_structured_fields(client):
 
 
 def test_search_youtube_returns_partial_results_on_402(client):
-    """Credits ran out mid-search: the videos analysed so far are returned, not raised."""
+    """Credits ran out mid-analysis: the videos found are returned, not raised."""
     with patch.object(client.session, "request", return_value=_mock_response(402, partial_youtube_search())):
         resp = client.search_youtube(query="q", analyze=True, include_usage=True)
-    assert isinstance(resp, VideoSearchResponse)
+    assert isinstance(resp, YouTubeSearchAnalyzedResponse)
     assert resp.status == "partial"
     assert resp.error_code == "insufficient_credits_video_search"
-    assert resp.data.results[0].title == "R1" and resp.data.total_found == 1 and resp.data.query == "q"
+    assert resp.data.results[0].title == "R1" and resp.data.total_found == 2 and resp.data.query == "q"
+    assert resp.data.next_cursor == "c2"
     assert resp.usage.total_credits == 1 and resp.usage.credits_remaining_after == 0
 
 
@@ -211,7 +212,7 @@ def test_partial_402_is_only_a_result_for_youtube_search(client):
             client.search_files(query="q")
 
 
-def test_partial_402_is_only_a_result_for_the_ai_search(client):
+def test_partial_402_is_only_a_result_for_the_search_with_analysis(client):
     """The search without AI analyses nothing: a 402 always raises."""
     with patch.object(client.session, "request", return_value=_mock_response(402, partial_youtube_search())):
         with pytest.raises(PaymentRequiredError):

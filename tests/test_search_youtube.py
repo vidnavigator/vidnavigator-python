@@ -1,5 +1,5 @@
-"""Unit tests for search_youtube since 4.0: YouTube's own results without AI by default,
-the AI search with analyze=True, sync and async clients (mocked HTTP)."""
+"""Unit tests for search_youtube since 5.0: YouTube's own results by default, the same search
+with each video analysed with analyze=True, sync and async clients (mocked HTTP)."""
 
 import asyncio
 import json
@@ -10,8 +10,13 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from vidnavigator import AsyncVidNavigatorClient, PaymentRequiredError, VidNavigatorClient
-from vidnavigator.models import VideoSearchResponse, YouTubeSearchListResponse
+from vidnavigator import AsyncVidNavigatorClient, PaymentRequiredError, VidNavigatorClient, models
+from vidnavigator.models import (
+    YouTubeAnalyzedVideo,
+    YouTubeListedVideo,
+    YouTubeSearchAnalyzedResponse,
+    YouTubeSearchListResponse,
+)
 
 from .helpers import partial_youtube_search
 
@@ -21,24 +26,56 @@ LIST_RAW = {
     "status": "success",
     "data": {
         "results": [{"id": "a1", "url": "https://www.youtube.com/watch?v=a1", "title": "Evening news",
+                     "published_text": "3 days ago", "published_at": "2026-12-17T21:14:00Z",
                      "is_short": False, "is_live": False, "is_upcoming": False}],
         "query": "evening news",
         "total_found": 1,
         "next_cursor": "c2",
     },
 }
+ANALYZED_VIDEO = {
+    "id": "a1",
+    "title": "Evening news",
+    "url": "https://www.youtube.com/watch?v=a1",
+    "thumbnail": "https://i.ytimg.com/vi/a1/hqdefault.jpg",
+    "duration": 313,
+    "views": 3400,
+    "published_text": "3 days ago",
+    "published_at": "2026-12-17T21:14:00Z",
+    "channel": "Example News",
+    "channel_id": "UC0000000000000000000001",
+    "channel_url": "https://www.youtube.com/@example_user",
+    "is_short": False,
+    "is_live": False,
+    "is_upcoming": False,
+    "likes": 120,
+    "published_date": "2026-12-17",
+    "relevance_score": 0.9,
+    "transcript_summary": "The evening's main stories.",
+    "people": ["Jane Doe"],
+    "places": ["Paris"],
+    "key_subjects": ["Elections", "Weather"],
+    "timestamp": 42.5,
+    "relevant_text": "Tonight's headlines.",
+    "query_relevance": "A full evening news programme.",
+}
 AI_RAW = {
     "status": "success",
     "data": {
-        "results": [{"title": "R1", "url": "https://www.youtube.com/watch?v=a1", "relevance_score": 0.9}],
+        "results": [ANALYZED_VIDEO],
         "query": "evening news",
         "total_found": 1,
+        "next_cursor": "c2",
         "explanation": "top match",
     },
 }
-# What 3.x sent for search_youtube(query=...): the AI search, now with `analyze` sent explicitly.
-AI_BODY = {"analyze": True, "query": "evening news", "use_enhanced_search": False, "focus": "relevance",
-           "include_usage": False}
+# Every parameter both modes take, as given to search_youtube, and as the API receives it.
+EVERY_FILTER = {
+    "query": "street food", "max_results": 100, "upload_date": "week", "focus": "popularity",
+    "include_shorts": False, "type": "videos", "length": "long", "features": ("hd", "subtitles"),
+    "country": "ca", "include_usage": True,
+}
+EVERY_FILTER_SENT = {**EVERY_FILTER, "features": ["hd", "subtitles"]}
 
 
 @pytest.fixture
@@ -47,7 +84,7 @@ def client():
 
 
 # ---------------------------------------------------------------------------
-# Without AI: the default
+# Without analysis: the default
 # ---------------------------------------------------------------------------
 
 def test_search_youtube_without_analyze_sends_analyze_false_and_returns_the_list(client):
@@ -57,18 +94,18 @@ def test_search_youtube_without_analyze_sends_analyze_false_and_returns_the_list
     assert args == ("POST", "/youtube/search")
     assert kw["json_body"] == {"analyze": False, "query": "evening news"}
     assert isinstance(resp, YouTubeSearchListResponse)
-    assert resp.data.results[0].id == "a1" and resp.data.next_cursor == "c2"
+    video = resp.data.results[0]
+    assert video.id == "a1" and resp.data.next_cursor == "c2"
+    assert video.published_text == "3 days ago" and video.published_at == "2026-12-17T21:14:00Z"
 
 
 @pytest.mark.parametrize("kwargs", [
     {"query": "evening news"},
     {"query": "evening news", "analyze": False},
     {"cursor": "c2"},
-    {"query": "street food", "max_results": 100, "upload_date": "week", "focus": "popularity",
-     "include_shorts": False, "type": "videos", "length": "long", "features": ("hd", "subtitles"),
-     "country": "ca", "include_usage": True},
+    EVERY_FILTER,
 ])
-def test_search_youtube_without_ai_is_list_youtube_search(client, kwargs):
+def test_search_youtube_without_analysis_is_list_youtube_search(client, kwargs):
     """The same request as list_youtube_search, its longer timeout included."""
     listed = {k: v for k, v in kwargs.items() if k != "analyze"}
     with patch.object(client, "_request", return_value=LIST_RAW) as req:
@@ -80,112 +117,131 @@ def test_search_youtube_without_ai_is_list_youtube_search(client, kwargs):
     assert searched.kwargs["min_timeout"] == 60.0
 
 
-@pytest.mark.parametrize("focus", ["relevance", "popularity"])
-def test_both_modes_take_the_focus_they_share(client, focus):
-    with patch.object(client, "_request", side_effect=[LIST_RAW, AI_RAW]) as req:
-        client.search_youtube("evening news", focus=focus)
-        client.search_youtube("evening news", analyze=True, focus=focus)
-    assert [c.kwargs["json_body"]["focus"] for c in req.call_args_list] == [focus, focus]
-
-
 # ---------------------------------------------------------------------------
-# With AI: analyze=True
+# With analysis: analyze=True, the same search
 # ---------------------------------------------------------------------------
 
-def test_search_youtube_with_analyze_sends_analyze_true_and_returns_the_ai_result(client):
+def test_search_youtube_with_analyze_sends_analyze_true_and_only_the_query(client):
     with patch.object(client, "_request", return_value=AI_RAW) as req:
         resp = client.search_youtube("evening news", analyze=True)
     args, kw = req.call_args
     assert args == ("POST", "/youtube/search")
-    assert kw == {"json_body": AI_BODY}     # the client's own timeout, as in 3.x
-    assert isinstance(resp, VideoSearchResponse)
-    assert resp.data.results[0].relevance_score == 0.9 and resp.data.explanation == "top match"
+    # Only what was given: no default focus, no include_usage=False. The list's timeout.
+    assert kw == {"json_body": {"analyze": True, "query": "evening news"}, "min_timeout": 60.0}
+    assert isinstance(resp, YouTubeSearchAnalyzedResponse)
+    assert resp.data.explanation == "top match" and resp.data.next_cursor == "c2"
 
 
-def test_search_youtube_with_analyze_sends_every_ai_parameter(client):
+def test_the_analyzed_video_is_the_listed_video_with_its_analysis(client):
+    with patch.object(client, "_request", return_value=AI_RAW):
+        video = client.search_youtube("evening news", analyze=True).data.results[0]
+    assert isinstance(video, YouTubeAnalyzedVideo) and isinstance(video, YouTubeListedVideo)
+    # The listed fields.
+    assert (video.id, video.url, video.duration, video.views) == ("a1", "https://www.youtube.com/watch?v=a1", 313, 3400)
+    assert video.published_text == "3 days ago" and video.published_at == "2026-12-17T21:14:00Z"
+    assert video.channel_url == "https://www.youtube.com/@example_user"
+    assert (video.is_short, video.is_live, video.is_upcoming) == (False, False, False)
+    # What the analysis adds.
+    assert video.likes == 120 and video.published_date == "2026-12-17"
+    assert video.relevance_score == 0.9 and video.transcript_summary == "The evening's main stories."
+    assert video.people == ["Jane Doe"] and video.places == ["Paris"]
+    assert video.key_subjects == ["Elections", "Weather"]
+    assert video.timestamp == 42.5 and video.relevant_text == "Tonight's headlines."
+    assert video.query_relevance == "A full evening news programme."
+
+
+def test_both_modes_send_the_same_parameters(client):
+    with patch.object(client, "_request", side_effect=[LIST_RAW, AI_RAW]) as req:
+        client.search_youtube(**EVERY_FILTER)
+        client.search_youtube(**EVERY_FILTER, analyze=True)
+    listed, analysed = (c.kwargs["json_body"] for c in req.call_args_list)
+    assert listed == {**EVERY_FILTER_SENT, "analyze": False}
+    assert analysed == {**EVERY_FILTER_SENT, "analyze": True}
+
+
+def test_the_next_analysed_results_with_the_cursor_alone(client):
     with patch.object(client, "_request", return_value=AI_RAW) as req:
-        client.search_youtube(
-            query="evening news", analyze=True, use_enhanced_search=True, start_year=2024, end_year=2025,
-            focus="brevity", duration=300, max_results=5, include_usage=True,
-        )
-    assert req.call_args.kwargs["json_body"] == {
-        "analyze": True, "query": "evening news", "use_enhanced_search": True, "focus": "brevity",
-        "include_usage": True, "start_year": 2024, "end_year": 2025, "duration": 300, "max_results": 5,
-    }
+        client.search_youtube(cursor="c2", analyze=True)
+    assert req.call_args.kwargs["json_body"] == {"analyze": True, "cursor": "c2"}
 
 
-def test_only_the_ai_search_returns_partial_results(client):
-    with patch.object(client, "_request", side_effect=PaymentRequiredError(
-            "Credits ran out", status_code=402, payload=partial_youtube_search())):
-        assert client.search_youtube("q", analyze=True).status == "partial"
-        with pytest.raises(PaymentRequiredError):
-            client.search_youtube("q")
+def test_purpose_is_sent_with_analyze(client):
+    with patch.object(client, "_request", return_value=AI_RAW) as req:
+        client.search_youtube("evening news", analyze=True, purpose="explain")
+    assert req.call_args.kwargs["json_body"] == {"analyze": True, "query": "evening news", "purpose": "explain"}
 
 
-# ---------------------------------------------------------------------------
-# A parameter of the other mode: refused before anything is sent
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("analyze", [{}, {"analyze": False}])
+def test_purpose_without_analyze_is_refused(client, analyze):
+    with patch.object(client, "_request") as req:
+        with pytest.raises(ValueError, match=r"^purpose needs analyze=True$"):
+            client.search_youtube("evening news", purpose="explain", **analyze)
+    req.assert_not_called()
+
+
+@pytest.mark.parametrize("analyze", [False, True])
+def test_each_mode_needs_a_query_or_a_cursor(client, analyze):
+    with patch.object(client, "_request") as req:
+        with pytest.raises(ValueError, match="Pass query, or the cursor of a previous call"):
+            client.search_youtube(analyze=analyze)
+    req.assert_not_called()
+
 
 @pytest.mark.parametrize("name, value", [
     ("use_enhanced_search", True),
-    ("use_enhanced_search", False),
     ("start_year", 2024),
     ("end_year", 2025),
     ("duration", 300),
 ])
-@pytest.mark.parametrize("analyze", [{}, {"analyze": False}])
-def test_an_ai_parameter_without_analyze_is_refused(client, name, value, analyze):
+@pytest.mark.parametrize("analyze", [False, True])
+def test_the_parameters_removed_in_5_0_are_not_taken(client, name, value, analyze):
+    """start_year / end_year became upload_date, duration became length."""
     with patch.object(client, "_request") as req:
-        with pytest.raises(ValueError, match=rf"^{name} needs analyze=True \(the AI search\)$"):
-            client.search_youtube("evening news", **analyze, **{name: value})
-    req.assert_not_called()
-
-
-@pytest.mark.parametrize("focus", ["recency", "brevity"])
-def test_an_ai_focus_without_analyze_is_refused(client, focus):
-    with patch.object(client, "_request") as req:
-        with pytest.raises(ValueError, match=rf'focus="{focus}" needs analyze=True'):
-            client.search_youtube("evening news", focus=focus)
-    req.assert_not_called()
-
-
-@pytest.mark.parametrize("name, value", [
-    ("upload_date", "week"),
-    ("include_shorts", False),
-    ("type", "shorts"),
-    ("length", "long"),
-    ("features", ["hd"]),
-    ("country", "ca"),
-    ("cursor", "c2"),
-])
-def test_a_parameter_without_ai_is_refused_with_analyze(client, name, value):
-    with patch.object(client, "_request") as req:
-        with pytest.raises(ValueError, match=rf"^{name} needs analyze=False \(the search without AI\)$"):
-            client.search_youtube("evening news", analyze=True, **{name: value})
-    req.assert_not_called()
-
-
-def test_every_parameter_of_the_other_mode_is_named(client):
-    with patch.object(client, "_request") as req:
-        with pytest.raises(ValueError, match=r"^start_year, duration need analyze=True"):
-            client.search_youtube("q", start_year=2024, duration=60)
-        with pytest.raises(ValueError, match=r"^country, cursor need analyze=False"):
-            client.search_youtube("q", analyze=True, country="ca", cursor="c2")
-    req.assert_not_called()
-
-
-def test_each_mode_needs_its_query(client):
-    with patch.object(client, "_request") as req:
-        with pytest.raises(ValueError, match=r"query.*analyze=True"):
-            client.search_youtube(analyze=True)
-        with pytest.raises(ValueError, match="query"):
-            client.search_youtube()
+        with pytest.raises(TypeError, match=name):
+            client.search_youtube("evening news", analyze=analyze, **{name: value})
     req.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
-# Types
+# Partial results (402: credits ran out mid-analysis)
 # ---------------------------------------------------------------------------
+
+def test_only_the_search_with_analysis_returns_partial_results(client):
+    with patch.object(client, "_request", side_effect=PaymentRequiredError(
+            "Credits ran out", status_code=402, payload=partial_youtube_search())):
+        resp = client.search_youtube("q", analyze=True)
+        with pytest.raises(PaymentRequiredError):
+            client.search_youtube("q")
+    assert isinstance(resp, YouTubeSearchAnalyzedResponse)
+    assert resp.status == "partial" and resp.error_code == "insufficient_credits_video_search"
+    assert resp.message.startswith("Credits ran out") and resp.data.next_cursor == "c2"
+    analysed, not_yet = resp.data.results
+    assert analysed.relevance_score == 0.9 and analysed.people == ["Jane Doe"]
+    # A video found but not analysed yet: its listed fields only.
+    assert not_yet.id == "b2" and not_yet.title == "R2"
+    assert not_yet.relevance_score is None and not_yet.likes is None and not_yet.people is None
+
+
+# ---------------------------------------------------------------------------
+# Models and types
+# ---------------------------------------------------------------------------
+
+def test_the_names_before_5_0_are_removed():
+    """No aliases: each old name has its 5.0 model."""
+    renamed = {
+        "VideoSearchResponse": "YouTubeSearchAnalyzedResponse",
+        "VideoSearchData": "YouTubeSearchAnalyzedData",
+        "VideoSearchResult": "YouTubeAnalyzedVideo",
+    }
+    for old, new in renamed.items():
+        assert not hasattr(models, old) and hasattr(models, new), (old, new)
+
+
+def test_a_listed_video_without_an_age_has_no_published_at():
+    """A live broadcast has no published_text, so no published_at either."""
+    video = YouTubeListedVideo(id="l1", url="https://www.youtube.com/watch?v=l1", is_live=True, live_viewers=12)
+    assert video.published_text is None and video.published_at is None
+
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="typing.get_overloads is new in Python 3.11")
 @pytest.mark.parametrize("cls", [VidNavigatorClient, AsyncVidNavigatorClient])
@@ -198,9 +254,12 @@ def test_type_checkers_know_the_return_type_of_each_mode(cls):
     returns = {str(h["analyze"]): h["return"] for h in hints}
     assert returns == {
         str(typing.Literal[False]): YouTubeSearchListResponse,
-        str(typing.Literal[True]): VideoSearchResponse,
-        str(bool): typing.Union[YouTubeSearchListResponse, VideoSearchResponse],
+        str(typing.Literal[True]): YouTubeSearchAnalyzedResponse,
+        str(bool): typing.Union[YouTubeSearchListResponse, YouTubeSearchAnalyzedResponse],
     }
+    # Only the search with analysis takes purpose.
+    with_purpose = {str(h["analyze"]) for h in hints if "purpose" in h}
+    assert with_purpose == {str(typing.Literal[True]), str(bool)}
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +275,7 @@ def _async_run(api, call):
     return asyncio.run(go())
 
 
-def test_async_search_youtube_sends_analyze_both_ways_and_returns_each_type():
+def test_async_search_youtube_sends_the_same_parameters_both_ways_and_returns_each_type():
     sent = []
 
     def api(request):
@@ -224,30 +283,31 @@ def test_async_search_youtube_sends_analyze_both_ways_and_returns_each_type():
         return httpx.Response(200, json=AI_RAW if json.loads(request.content)["analyze"] else LIST_RAW)
 
     async def calls(client):
-        return (await client.search_youtube("evening news", country="ca"),
-                await client.search_youtube("evening news", analyze=True, start_year=2024))
+        return (await client.search_youtube("evening news", country="ca", upload_date="week"),
+                await client.search_youtube("evening news", analyze=True, country="ca", upload_date="week",
+                                            purpose="explain"))
 
     listed, analysed = _async_run(api, calls)
     assert isinstance(listed, YouTubeSearchListResponse) and listed.data.next_cursor == "c2"
-    assert isinstance(analysed, VideoSearchResponse) and analysed.data.explanation == "top match"
+    assert isinstance(analysed, YouTubeSearchAnalyzedResponse) and analysed.data.explanation == "top match"
+    assert analysed.data.results[0].published_date == "2026-12-17" and analysed.data.next_cursor == "c2"
     assert sent == [
-        ("/v1/youtube/search", {"analyze": False, "query": "evening news", "country": "ca"}),
-        ("/v1/youtube/search", {**AI_BODY, "start_year": 2024}),
+        ("/v1/youtube/search", {"analyze": False, "query": "evening news", "country": "ca", "upload_date": "week"}),
+        ("/v1/youtube/search", {"analyze": True, "query": "evening news", "country": "ca", "upload_date": "week",
+                                "purpose": "explain"}),
     ]
 
 
-def test_async_search_youtube_refuses_the_other_mode_before_sending():
+def test_async_search_youtube_refuses_before_sending():
     def api(request):
         raise AssertionError("no request expected")
 
     async def calls(client):
-        with pytest.raises(ValueError, match="start_year needs analyze=True"):
-            await client.search_youtube("q", start_year=2024)
-        with pytest.raises(ValueError, match='focus="recency" needs analyze=True'):
-            await client.search_youtube("q", focus="recency")
-        with pytest.raises(ValueError, match="cursor needs analyze=False"):
-            await client.search_youtube("q", analyze=True, cursor="c2")
+        with pytest.raises(ValueError, match="purpose needs analyze=True"):
+            await client.search_youtube("q", purpose="support")
         with pytest.raises(ValueError, match="query"):
             await client.search_youtube(analyze=True)
+        with pytest.raises(TypeError, match="start_year"):
+            await client.search_youtube("q", analyze=True, start_year=2024)
 
     _async_run(api, calls)

@@ -143,15 +143,23 @@ def sse(event, data, event_id=None):
 
 
 def partial_youtube_search():
-    """The 402 /youtube/search sends when credits run out after some videos were analysed."""
+    """The 402 /youtube/search with analyze=true sends when credits run out mid-analysis:
+    the videos found, with their analysis when it was done."""
+    listed = {"is_short": False, "is_live": False, "is_upcoming": False}
     return {
         "status": "partial",
         "error_code": "insufficient_credits_video_search",
         "message": "Credits ran out during video analysis. Returning partial results.",
         "data": {
-            "results": [{"title": "R1", "url": "https://www.youtube.com/watch?v=abc", "relevance_score": 0.9}],
+            "results": [
+                {**listed, "id": "a1", "title": "R1", "url": "https://www.youtube.com/watch?v=a1",
+                 "published_date": "2026-12-17", "relevance_score": 0.9, "people": ["Jane Doe"]},
+                {**listed, "id": "b2", "title": "R2", "url": "https://www.youtube.com/watch?v=b2",
+                 "published_text": "2 weeks ago"},
+            ],
             "query": "q",
-            "total_found": 1,
+            "total_found": 2,
+            "next_cursor": "c2",
             "explanation": "Partial results — credit limit reached during analysis.",
         },
         "usage": {

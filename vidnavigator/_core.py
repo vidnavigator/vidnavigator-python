@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/4.2.0"
+USER_AGENT = "vidnavigator-python/5.0.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -835,43 +835,9 @@ class LiveEventStream:
 # Search
 # ---------------------------------------------------------------------------
 
-def search_youtube(
-    *,
-    query: str,
-    use_enhanced_search: bool = False,
-    start_year: Optional[int] = None,
-    end_year: Optional[int] = None,
-    focus: str = "relevance",
-    duration: Optional[int] = None,
-    max_results: Optional[int] = None,
-    include_usage: bool = False,
-) -> Request:
-    """``/youtube/search`` with ``analyze: true``: the AI search. ``analyze`` is always sent."""
-    payload = _with_optional(
-        {"analyze": True, "query": query, "use_enhanced_search": use_enhanced_search, "focus": focus,
-         "include_usage": include_usage},
-        start_year=start_year,
-        end_year=end_year,
-        duration=duration,
-        max_results=max_results,
-    )
-    return _json("POST", "/youtube/search", payload, models.VideoSearchResponse)
-
-
-def partial_youtube_search(exc: PaymentRequiredError) -> Optional[models.VideoSearchResponse]:
-    """The videos a ``/youtube/search`` 402 carries when credits ran out mid-search, else None.
-
-    That 402 has ``status: "partial"`` and the results analysed so far in ``data``;
-    a 402 with ``status: "error"`` (the search could not start) carries none.
-    """
-    payload = exc.payload or {}
-    if payload.get("status") == "partial" and payload.get("data"):
-        return parse_model(models.VideoSearchResponse, payload)
-    return None
-
-
 # A list of many results reads several YouTube pages, and may take up to about a
-# minute: the client's timeout is raised to this for these calls only.
+# minute: the client's timeout is raised to this for these calls only (the search
+# with analysis included: it makes the same list first).
 YOUTUBE_LIST_TIMEOUT = 60.0
 
 
@@ -890,6 +856,47 @@ def _feature_list(features: Optional[List[str]]) -> Optional[List[str]]:
     return list(features)
 
 
+def _youtube_search(
+    analyze: bool,
+    *,
+    query: Optional[str],
+    max_results: Optional[int],
+    upload_date: Optional[str],
+    focus: Optional[str],
+    include_shorts: Optional[bool],
+    type: Optional[str],
+    length: Optional[str],
+    features: Optional[List[str]],
+    country: Optional[str],
+    cursor: Optional[str],
+    include_usage: bool,
+    purpose: Optional[str] = None,
+) -> Request:
+    """``/youtube/search``, with or without the analysis: the same parameters either way.
+
+    ``analyze`` is always sent: API deployments before 2026-12-20 analysed by default.
+    The other fields are sent only when given.
+    """
+    if not query and not cursor:
+        raise ValueError("Pass query, or the cursor of a previous call")
+    payload = _with_optional(
+        {"analyze": analyze},
+        query=query,
+        max_results=max_results,
+        upload_date=upload_date,
+        focus=focus,
+        include_shorts=include_shorts,
+        type=type,
+        length=length,
+        features=_feature_list(features),
+        country=country,
+        cursor=cursor,
+        purpose=purpose,
+    )
+    model = models.YouTubeSearchAnalyzedResponse if analyze else models.YouTubeSearchListResponse
+    return _youtube_list("/youtube/search", payload, include_usage, model)
+
+
 def list_youtube_search(
     *,
     query: Optional[str] = None,
@@ -905,10 +912,8 @@ def list_youtube_search(
     include_usage: bool = False,
 ) -> Request:
     """``/youtube/search`` with ``analyze: false``: YouTube's own results, without AI. Only the given fields are sent."""
-    if not query and not cursor:
-        raise ValueError("Pass query, or the cursor of a previous call")
-    payload = _with_optional(
-        {"analyze": False},
+    return _youtube_search(
+        False,
         query=query,
         max_results=max_results,
         upload_date=upload_date,
@@ -916,24 +921,58 @@ def list_youtube_search(
         include_shorts=include_shorts,
         type=type,
         length=length,
-        features=_feature_list(features),
+        features=features,
         country=country,
         cursor=cursor,
+        include_usage=include_usage,
     )
-    return _youtube_list("/youtube/search", payload, include_usage, models.YouTubeSearchListResponse)
 
 
-# The parameters of `search_youtube` that only one of its two modes takes.
-YOUTUBE_SEARCH_AI_ONLY = ("use_enhanced_search", "start_year", "end_year", "duration")
-YOUTUBE_SEARCH_LIST_ONLY = ("upload_date", "include_shorts", "type", "length", "features", "country", "cursor")
-# `focus` is in both modes, but these values only in the AI search.
-YOUTUBE_SEARCH_AI_ONLY_FOCUS = ("recency", "brevity")
+def search_youtube(
+    *,
+    query: Optional[str] = None,
+    max_results: Optional[int] = None,
+    upload_date: Optional[str] = None,
+    focus: Optional[str] = None,
+    include_shorts: Optional[bool] = None,
+    type: Optional[str] = None,
+    length: Optional[str] = None,
+    features: Optional[List[str]] = None,
+    country: Optional[str] = None,
+    cursor: Optional[str] = None,
+    purpose: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/youtube/search`` with ``analyze: true``: the search of :func:`list_youtube_search`, with the
+    same parameters, then each video found analysed against the query. Only the given fields are sent."""
+    return _youtube_search(
+        True,
+        query=query,
+        max_results=max_results,
+        upload_date=upload_date,
+        focus=focus,
+        include_shorts=include_shorts,
+        type=type,
+        length=length,
+        features=features,
+        country=country,
+        cursor=cursor,
+        include_usage=include_usage,
+        purpose=purpose,
+    )
 
 
-def _refuse_other_mode(given: Dict[str, Any], names: Tuple[str, ...], mode: str) -> None:
-    other = [name for name in names if given[name] is not None]
-    if other:
-        raise ValueError(f"{', '.join(other)} {'needs' if len(other) == 1 else 'need'} {mode}")
+def partial_youtube_search(exc: PaymentRequiredError) -> Optional[models.YouTubeSearchAnalyzedResponse]:
+    """The videos a ``/youtube/search`` 402 carries when credits ran out mid-analysis, else None.
+
+    That 402 has ``status: "partial"`` and the videos found in ``data``, with their
+    analysis when it was done; a 402 with ``status: "error"`` (the search could not
+    start) carries none.
+    """
+    payload = exc.payload or {}
+    if payload.get("status") == "partial" and payload.get("data"):
+        return parse_model(models.YouTubeSearchAnalyzedResponse, payload)
+    return None
 
 
 def youtube_search(
@@ -950,40 +989,18 @@ def youtube_search(
     features: Optional[List[str]] = None,
     country: Optional[str] = None,
     cursor: Optional[str] = None,
-    use_enhanced_search: Optional[bool] = None,
-    start_year: Optional[int] = None,
-    end_year: Optional[int] = None,
-    duration: Optional[int] = None,
+    purpose: Optional[str] = None,
 ) -> Request:
-    """The request of ``search_youtube``, without AI by default, the AI search with ``analyze=True``.
+    """The request of ``search_youtube``: YouTube's own results by default, analysed with ``analyze=True``.
 
-    Without AI it is :func:`list_youtube_search`'s request; with AI, :func:`search_youtube`'s.
-    A parameter of the other mode raises ``ValueError`` before anything is sent.
+    Without analysis it is :func:`list_youtube_search`'s request; with it, :func:`search_youtube`'s.
+    Both take the same parameters; ``purpose`` only changes the analysis, so it needs
+    ``analyze=True`` (``ValueError`` before anything is sent).
     """
-    given = {
-        "upload_date": upload_date, "include_shorts": include_shorts, "type": type, "length": length,
-        "features": features, "country": country, "cursor": cursor,
-        "use_enhanced_search": use_enhanced_search, "start_year": start_year, "end_year": end_year,
-        "duration": duration,
-    }
-    if analyze:
-        _refuse_other_mode(given, YOUTUBE_SEARCH_LIST_ONLY, "analyze=False (the search without AI)")
-        if not query:
-            raise ValueError("Pass query: the AI search (analyze=True) needs one")
-        return search_youtube(
-            query=query,
-            use_enhanced_search=bool(use_enhanced_search),
-            start_year=start_year,
-            end_year=end_year,
-            focus="relevance" if focus is None else focus,
-            duration=duration,
-            max_results=max_results,
-            include_usage=include_usage,
-        )
-    _refuse_other_mode(given, YOUTUBE_SEARCH_AI_ONLY, "analyze=True (the AI search)")
-    if focus in YOUTUBE_SEARCH_AI_ONLY_FOCUS:
-        raise ValueError(f'focus="{focus}" needs analyze=True (the AI search)')
-    return list_youtube_search(
+    if purpose is not None and not analyze:
+        raise ValueError("purpose needs analyze=True")
+    return _youtube_search(
+        bool(analyze),
         query=query,
         max_results=max_results,
         upload_date=upload_date,
@@ -995,6 +1012,7 @@ def youtube_search(
         country=country,
         cursor=cursor,
         include_usage=include_usage,
+        purpose=purpose,
     )
 
 

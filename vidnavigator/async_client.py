@@ -839,17 +839,21 @@ class AsyncVidNavigatorClient:
     @overload
     async def search_youtube(
         self,
-        query: str,
+        query: Optional[str] = None,
         *,
         analyze: Literal[True],
         max_results: Optional[int] = None,
-        focus: str = "relevance",
+        focus: Optional[str] = None,
         include_usage: bool = False,
-        use_enhanced_search: bool = False,
-        start_year: Optional[int] = None,
-        end_year: Optional[int] = None,
-        duration: Optional[int] = None,
-    ) -> models.VideoSearchResponse: ...
+        upload_date: Optional[str] = None,
+        include_shorts: Optional[bool] = None,
+        type: Optional[str] = None,
+        length: Optional[str] = None,
+        features: Optional[List[str]] = None,
+        country: Optional[str] = None,
+        cursor: Optional[str] = None,
+        purpose: Optional[str] = None,
+    ) -> models.YouTubeSearchAnalyzedResponse: ...
 
     @overload
     async def search_youtube(
@@ -867,11 +871,8 @@ class AsyncVidNavigatorClient:
         features: Optional[List[str]] = None,
         country: Optional[str] = None,
         cursor: Optional[str] = None,
-        use_enhanced_search: Optional[bool] = None,
-        start_year: Optional[int] = None,
-        end_year: Optional[int] = None,
-        duration: Optional[int] = None,
-    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]: ...
+        purpose: Optional[str] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.YouTubeSearchAnalyzedResponse]: ...
 
     async def search_youtube(
         self,
@@ -888,19 +889,16 @@ class AsyncVidNavigatorClient:
         features: Optional[List[str]] = None,
         country: Optional[str] = None,
         cursor: Optional[str] = None,
-        use_enhanced_search: Optional[bool] = None,
-        start_year: Optional[int] = None,
-        end_year: Optional[int] = None,
-        duration: Optional[int] = None,
-    ) -> Union[models.YouTubeSearchListResponse, models.VideoSearchResponse]:
-        """Search YouTube: its own results by default, or ranked by an AI analysis with ``analyze=True``.
+        purpose: Optional[str] = None,
+    ) -> Union[models.YouTubeSearchListResponse, models.YouTubeSearchAnalyzedResponse]:
+        """Search YouTube: its own results by default, each video analysed against the query with ``analyze=True``.
 
         Without ``analyze``, YouTube's own results, as :meth:`list_youtube_search`
-        returns them. With ``analyze=True``, the AI search; when credits run
-        out mid-search, the videos analysed so far are returned with
-        ``status == "partial"``. A parameter of the other mode raises
-        ``ValueError`` before anything is sent. See
-        :meth:`VidNavigatorClient.search_youtube`.
+        returns them. With ``analyze=True``, the same search with the same
+        parameters, each video found then analysed and ranked; when credits
+        run out mid-analysis, the videos found are returned with
+        ``status == "partial"``. ``data.next_cursor`` gives the next results
+        either way. See :meth:`VidNavigatorClient.search_youtube`.
         """
         req = _core.youtube_search(
             query=query,
@@ -915,15 +913,12 @@ class AsyncVidNavigatorClient:
             features=features,
             country=country,
             cursor=cursor,
-            use_enhanced_search=use_enhanced_search,
-            start_year=start_year,
-            end_year=end_year,
-            duration=duration,
+            purpose=purpose,
         )
         try:
             return await self._call(req)
         except PaymentRequiredError as exc:
-            # Only the AI search returns the videos analysed before credits ran out.
+            # Only the search with analysis returns the videos found before credits ran out.
             partial = _core.partial_youtube_search(exc) if analyze else None
             if partial is None:
                 raise

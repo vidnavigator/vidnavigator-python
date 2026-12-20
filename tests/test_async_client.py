@@ -31,7 +31,7 @@ from vidnavigator.models import (
     TranscribeAllVideosResponse,
     TranscriptResponse,
     TweetStatementResponse,
-    VideoSearchResponse,
+    YouTubeSearchAnalyzedResponse,
 )
 
 from .helpers import YOUTUBE_SEARCH_NO_CREDITS, accepted, job, partial_youtube_search, tiktok_task
@@ -297,31 +297,35 @@ def test_get_transcript_body_and_parse():
 
 
 def test_search_youtube_sends_every_filter():
-    """The async client sends the same filters as the sync one, `recency` included."""
+    """With analyze=True, the async client sends the filters of the search without AI, as the sync one."""
     api = Api().on("POST", "/v1/youtube/search",
-                   {"status": "success", "data": {"results": [], "query": "q", "total_found": 0}})
+                   {"status": "success", "data": {"results": [], "query": "q", "total_found": 0,
+                                                  "next_cursor": None, "explanation": ""}})
 
     async def go():
         async with make_client(api) as client:
             return await client.search_youtube(
-                query="q", analyze=True, focus="recency", start_year=2024, end_year=2025, duration=300)
+                query="q", analyze=True, focus="popularity", upload_date="year", length="medium",
+                type="videos", features=["hd"], include_shorts=False, country="fr", max_results=5)
 
     resp = run(go())
-    assert isinstance(resp, VideoSearchResponse) and resp.data.total_found == 0
+    assert isinstance(resp, YouTubeSearchAnalyzedResponse) and resp.data.total_found == 0
     assert body(api.requests[0]) == {
         "analyze": True,
         "query": "q",
-        "use_enhanced_search": False,
-        "focus": "recency",
-        "include_usage": False,
-        "start_year": 2024,
-        "end_year": 2025,
-        "duration": 300,
+        "focus": "popularity",
+        "upload_date": "year",
+        "length": "medium",
+        "type": "videos",
+        "features": ["hd"],
+        "include_shorts": False,
+        "country": "fr",
+        "max_results": 5,
     }
 
 
 def test_search_youtube_returns_partial_results_on_402():
-    """Credits ran out mid-search: the videos analysed so far are returned, as by the sync client."""
+    """Credits ran out mid-analysis: the videos found are returned, as by the sync client."""
     api = Api().on("POST", "/v1/youtube/search", (402, partial_youtube_search()))
 
     async def go():
@@ -329,9 +333,10 @@ def test_search_youtube_returns_partial_results_on_402():
             return await client.search_youtube(query="q", analyze=True, include_usage=True)
 
     resp = run(go())
-    assert isinstance(resp, VideoSearchResponse)
+    assert isinstance(resp, YouTubeSearchAnalyzedResponse)
     assert resp.status == "partial" and resp.error_code == "insufficient_credits_video_search"
-    assert resp.data.results[0].title == "R1" and resp.data.total_found == 1
+    assert resp.data.results[0].title == "R1" and resp.data.total_found == 2
+    assert resp.data.results[1].relevance_score is None and resp.data.next_cursor == "c2"
     assert resp.usage.credits_remaining_after == 0
 
 
