@@ -185,6 +185,7 @@ class VidNavigatorClient:
         video_url: str,
         transcript_text: bool = False,
         all_videos: bool = False,
+        include_speakers: Optional[bool] = None,
         webhook_url: Optional[str] = None,
     ) -> Job:
         """Start a speech-to-text transcription job and return its handle immediately.
@@ -194,6 +195,9 @@ class VidNavigatorClient:
         :class:`~vidnavigator.models.TranscribeAllVideosResponse` when
         *all_videos* is True), or ``.status()`` to check on it.
 
+        *include_speakers* adds a ``speaker`` label to each segment: see
+        :meth:`transcribe_video`.
+
         *webhook_url* is passed through to the API: it overrides your
         account-level default webhook, and ``""`` opts this job out of it.
         Polling works whether or not a webhook is configured.
@@ -202,6 +206,7 @@ class VidNavigatorClient:
             video_url=video_url,
             transcript_text=transcript_text,
             all_videos=all_videos,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         ))
 
@@ -211,6 +216,7 @@ class VidNavigatorClient:
         video_url: str,
         transcript_text: bool = False,
         all_videos: bool = False,
+        include_speakers: Optional[bool] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
@@ -222,6 +228,13 @@ class VidNavigatorClient:
         When *all_videos* is True (carousel posts), the response includes
         *carousel_info* and *videos* instead of a single *video_info*.
 
+        With *include_speakers*, each segment has a ``speaker`` label (``A``,
+        ``B``...); with *transcript_text* as well, the text has one line per
+        speaker turn, each starting with its label (``A: ...``). The label
+        tells voices apart, it does not identify people. When the speakers of a
+        video could not be told apart, its transcript comes without labels and
+        ``speakers_error`` is set next to it.
+
         Raises :class:`~vidnavigator.TaskTimeoutError` (carrying the
         ``task_id``) if the job is still running after *timeout* seconds.
         """
@@ -229,6 +242,7 @@ class VidNavigatorClient:
             video_url=video_url,
             transcript_text=transcript_text,
             all_videos=all_videos,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         )
         return job.result(timeout=timeout, include_usage=include_usage)

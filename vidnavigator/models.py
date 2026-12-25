@@ -40,6 +40,9 @@ class TranscriptSegment(BaseModel):
     text: str
     start: float
     end: float
+    # Only on transcriptions asked with ``include_speakers``: a label (``A``, ``B``...) that tells
+    # the voices of the video apart. It does not identify a person.
+    speaker: Optional[str] = None
 
 
 class VideoCarouselInfo(BaseModel):
@@ -179,6 +182,13 @@ class WatchTranscriptError(BaseModel):
     message: Optional[str] = None
 
 
+class SpeakersError(BaseModel):
+    """Why a transcript asked with ``include_speakers`` has no ``speaker`` labels (``speakers_not_available``)."""
+
+    error: Optional[str] = None
+    message: Optional[str] = None
+
+
 class CarouselVideoResult(BaseModel):
     index: Optional[int] = None
     status: Optional[str] = None
@@ -186,6 +196,9 @@ class CarouselVideoResult(BaseModel):
     transcript: Optional[TranscriptOutput] = None
     # Set when ``transcript`` is empty: the video has no sound, or nothing is said in it.
     transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
+    # Only with ``include_speakers``, when the speakers of this video could not be told apart:
+    # ``transcript`` then comes without ``speaker`` labels.
+    speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
     error: Optional[str] = None
     message: Optional[str] = None
 
@@ -1312,6 +1325,9 @@ class TranscriptData(BaseModel):
     transcript: Optional[TranscriptOutput] = None
     # Transcriptions only, when ``transcript`` is empty: the video has no sound, or nothing is said in it.
     transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
+    # Transcriptions asked with ``include_speakers`` only, when the speakers of the video could not be
+    # told apart: ``transcript`` then comes without ``speaker`` labels.
+    speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
 
 
 class TranscriptResponse(BaseModel):

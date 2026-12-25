@@ -166,6 +166,7 @@ class AsyncVidNavigatorClient:
         video_url: str,
         transcript_text: bool = False,
         all_videos: bool = False,
+        include_speakers: Optional[bool] = None,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start a speech-to-text job and return its handle immediately."""
@@ -173,6 +174,7 @@ class AsyncVidNavigatorClient:
             video_url=video_url,
             transcript_text=transcript_text,
             all_videos=all_videos,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         ))
 
@@ -182,15 +184,20 @@ class AsyncVidNavigatorClient:
         video_url: str,
         transcript_text: bool = False,
         all_videos: bool = False,
+        include_speakers: Optional[bool] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
     ) -> Union[models.TranscriptResponse, models.TranscribeAllVideosResponse]:
-        """Transcribe an online video with speech-to-text and wait for the result."""
+        """Transcribe an online video with speech-to-text and wait for the result.
+
+        See :meth:`VidNavigatorClient.transcribe_video`.
+        """
         job = await self.submit_transcribe_video(
             video_url=video_url,
             transcript_text=transcript_text,
             all_videos=all_videos,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         )
         return await job.result(timeout=timeout, include_usage=include_usage)
