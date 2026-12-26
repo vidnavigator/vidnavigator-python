@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.1.0"
+USER_AGENT = "vidnavigator-python/5.2.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -202,10 +202,12 @@ def submit_watch_video(
     video_url: str,
     include_transcript: bool = True,
     transcript_text: bool = False,
+    include_speakers: Optional[bool] = None,
     webhook_url: Optional[str] = None,
 ) -> Request:
     payload = _with_optional(
         {"video_url": video_url, "include_transcript": include_transcript, "transcript_text": transcript_text},
+        include_speakers=include_speakers,
         webhook_url=webhook_url,
     )
     return _submit("watch", _json("POST", "/watch/async", payload, models.AsyncJobSubmitResponse))

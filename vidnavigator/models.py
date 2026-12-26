@@ -40,8 +40,8 @@ class TranscriptSegment(BaseModel):
     text: str
     start: float
     end: float
-    # Only on transcriptions asked with ``include_speakers``: a label (``A``, ``B``...) that tells
-    # the voices of the video apart. It does not identify a person.
+    # Only on transcripts asked with ``include_speakers`` (transcriptions, watched videos): a label
+    # (``A``, ``B``...) that tells the voices of the video apart. It does not identify a person.
     speaker: Optional[str] = None
 
 
@@ -1357,6 +1357,9 @@ class WatchData(BaseModel):
     video_info: VideoInfo = Field(alias="video_info")
     transcript: Optional[TranscriptOutput] = None
     transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
+    # Only with ``include_speakers``, when the speakers of the video could not be told apart:
+    # ``transcript`` then comes without ``speaker`` labels.
+    speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
     scenes: List[VideoScene] = Field(default_factory=list)
     frames_analyzed: Optional[int] = Field(None, alias="frames_analyzed")
 

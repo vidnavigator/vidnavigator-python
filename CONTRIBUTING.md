@@ -25,7 +25,7 @@ vidnavigator-python/
     test_async_client.py       # AsyncVidNavigatorClient + AsyncJob (httpx MockTransport), sync/async parity
     test_tiktok_webhooks.py    # TikTok jobs, webhook_url pass-through, new filters
     test_watch.py              # Watch: submit, job, blocking call, sync and async clients
-    test_speakers.py           # include_speakers on transcriptions: what is sent, speaker labels, speakers_error, both clients
+    test_speakers.py           # include_speakers on transcriptions and watched videos: what is sent, speaker labels, speakers_error, both clients
     test_live_transcription.py # TikTok LIVE transcription: sessions, the event stream (parsing, reconnection), polling
     test_youtube_lists.py      # YouTube lists without AI: search results (filters, country), live broadcasts, channel videos, both clients
     test_webhooks.py           # Webhook signature verification tests
