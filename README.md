@@ -295,6 +295,22 @@ if resp.data.transcript_error:
 print(len(resp.data.scenes), "scenes")
 ```
 
+To know which voice says what, pass `include_speakers=True`: each segment of the transcript then has a `speaker` label. The scenes are not changed.
+
+```python
+resp = client.watch_video(
+    video_url="https://www.tiktok.com/@example_user/video/7300000000000000000",
+    include_speakers=True,
+)
+
+for segment in resp.data.transcript:
+    print(f"{segment.speaker}: {segment.text}")
+# A: Welcome back. Who is with us today?
+# B: Hi, thanks for having me.
+```
+
+The transcript then always comes from speech-to-text, even when the video has captions. When the speakers could not be told apart, the transcript comes without labels and `resp.data.speakers_error` is set (`speakers_not_available`).
+
 `watch_video` parameters:
 
 | Parameter | Type | Description |
@@ -302,6 +318,7 @@ print(len(resp.data.scenes), "scenes")
 | `video_url` | `str` | URL of the video (`?img_index=N` selects one video of an Instagram carousel or a Snapchat highlight) |
 | `include_transcript` | `bool` | Default `True`. `False` returns the scenes only (`transcript` is `None`). |
 | `transcript_text` | `bool` | Return the transcript as a single string instead of segments |
+| `include_speakers` | `bool` | Add a `speaker` label (`A`, `B`...) to each segment of the transcript. It tells voices apart, it does not identify people. The transcript then always comes from speech-to-text. With `transcript_text`, the text has one line per speaker turn, each starting with its label (`A: ...`). Ignored with `include_transcript=False`. |
 | `include_usage` | `bool` | Attach a `usage` block to the result; the hours of video watched are its `watch_hour` charge. Prices: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs). |
 | `webhook_url` | `str` | Optional; see [Webhooks](#webhooks) |
 | `timeout` | `float` | Seconds to wait for the job (default 3600; `None` waits indefinitely). See [Timeouts](#timeouts-never-lose-the-task_id). |
@@ -1850,6 +1867,12 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.2.0
+
+- **[Speaker labels](#watch) on watched videos:** `watch_video(..., include_speakers=True)` adds a `speaker` label (`A`, `B`...) to each segment of the transcript, to tell the voices of the video apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another video. Designed for up to 8 speakers. The transcript then always comes from speech-to-text, even when the video has captions. The scenes are not changed. Also on `submit_watch_video` and `client.watch`, on both clients.
+- **`speakers_error`** (`error`, `message`) on the result, when the speakers could not be told apart: the transcript then comes without labels.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.1.0
 

@@ -1,4 +1,4 @@
-"""Unit tests for `include_speakers` on transcriptions, sync and async clients (mocked HTTP)."""
+"""Unit tests for `include_speakers` on transcriptions and watched videos, sync and async clients (mocked HTTP)."""
 
 import asyncio
 import json
@@ -28,29 +28,30 @@ SPEAKERS_ERROR = {
     "error": "speakers_not_available",
     "message": "The speakers of this video could not be told apart. The transcript is returned without speaker labels.",
 }
+SCENES = [{"start": 0.0, "end": 6.0, "description": "Two people talk in a studio.", "on_screen_text": "INTERVIEW"}]
 
 
-def transcribe_sync(result, method="transcribe_video", **params):
-    """One transcription with the sync client: the body it submitted and the response."""
+def run_sync(operation, result, method, params):
+    """One job with the sync client: the body it submitted and the response."""
     client = VidNavigatorClient(api_key="test_key")
-    responses = [accepted("transcribe"), job("transcribe", "completed", result=result)]
+    responses = [accepted(operation), job(operation, "completed", result=result)]
     with patch.object(client, "_request", side_effect=responses) as req:
         returned = getattr(client, method)(video_url=VIDEO_URL, **params)
         resp = returned.result() if method.startswith("submit_") else returned
-    assert req.call_args_list[0][0] == ("POST", "/transcribe/async")
+    assert req.call_args_list[0][0] == ("POST", f"/{operation}/async")
     return req.call_args_list[0][1]["json_body"], resp
 
 
-def transcribe_async(result, method="transcribe_video", **params):
+def run_async(operation, result, method, params):
     """The same with the async client."""
     submitted = []
 
     def api(request):
         if request.method == "POST":
-            assert request.url.path == "/v1/transcribe/async"
+            assert request.url.path == f"/v1/{operation}/async"
             submitted.append(json.loads(request.content))
-            return httpx.Response(202, json=accepted("transcribe"))
-        return httpx.Response(200, json=job("transcribe", "completed", result=result))
+            return httpx.Response(202, json=accepted(operation))
+        return httpx.Response(200, json=job(operation, "completed", result=result))
 
     async def go():
         http = httpx.AsyncClient(transport=httpx.MockTransport(api))
@@ -62,8 +63,26 @@ def transcribe_async(result, method="transcribe_video", **params):
     return submitted[0], resp
 
 
+def transcribe_sync(result, method="transcribe_video", **params):
+    return run_sync("transcribe", result, method, params)
+
+
+def transcribe_async(result, method="transcribe_video", **params):
+    return run_async("transcribe", result, method, params)
+
+
+def watch_sync(result, method="watch_video", **params):
+    return run_sync("watch", result, method, params)
+
+
+def watch_async(result, method="watch_video", **params):
+    return run_async("watch", result, method, params)
+
+
 both_clients = pytest.mark.parametrize("transcribe", [transcribe_sync, transcribe_async], ids=["sync", "async"])
 both_methods = pytest.mark.parametrize("method", ["transcribe_video", "submit_transcribe_video"])
+both_watch_clients = pytest.mark.parametrize("watch", [watch_sync, watch_async], ids=["sync", "async"])
+both_watch_methods = pytest.mark.parametrize("method", ["watch_video", "submit_watch_video"])
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +172,83 @@ def test_carousel_labels_and_error_are_per_video(transcribe):
 @both_clients
 def test_without_the_option_the_result_is_what_it_was(transcribe):
     _, resp = transcribe({"video_info": VIDEO_INFO, "transcript": PLAIN})
+    assert [(s.text, s.start, s.end) for s in resp.data.transcript] == [
+        ("Who is with us?", 0.0, 1.5), ("Hi.", 1.6, 2.0)]
+    assert all(s.speaker is None for s in resp.data.transcript)
+    assert resp.data.speakers_error is None and resp.data.transcript_error is None
+
+
+# ---------------------------------------------------------------------------
+# Watched videos
+# ---------------------------------------------------------------------------
+
+@both_watch_clients
+@both_watch_methods
+@pytest.mark.parametrize("value", [True, False])
+def test_watch_sends_include_speakers_when_given(watch, method, value):
+    body, _ = watch({"video_info": VIDEO_INFO, "transcript": LABELLED, "scenes": SCENES}, method,
+                    include_speakers=value)
+    assert body == {
+        "video_url": VIDEO_URL, "include_transcript": True, "transcript_text": False, "include_speakers": value,
+    }
+
+
+@both_watch_clients
+@both_watch_methods
+@pytest.mark.parametrize("params", [{}, {"include_speakers": None}], ids=["left out", "None"])
+def test_watch_does_not_send_include_speakers_otherwise(watch, method, params):
+    body, _ = watch({"video_info": VIDEO_INFO, "transcript": PLAIN, "scenes": SCENES}, method, **params)
+    assert body == {"video_url": VIDEO_URL, "include_transcript": True, "transcript_text": False}
+
+
+def test_watch_operation_object_takes_include_speakers():
+    client = VidNavigatorClient(api_key="test_key")
+    with patch.object(client, "_request", return_value=accepted("watch")) as req:
+        client.watch.submit(video_url=VIDEO_URL, include_speakers=True)
+    assert req.call_args[1]["json_body"]["include_speakers"] is True
+
+    result = {"video_info": VIDEO_INFO, "transcript": LABELLED, "scenes": SCENES}
+    with patch.object(client, "_request",
+                      side_effect=[accepted("watch"), job("watch", "completed", result=result)]) as req:
+        resp = client.watch(video_url=VIDEO_URL, include_speakers=True)
+    assert req.call_args_list[0][1]["json_body"]["include_speakers"] is True
+    assert resp.data.transcript[1].speaker == "B"
+
+
+@both_watch_clients
+def test_watched_segments_carry_their_speaker(watch):
+    _, resp = watch({"video_info": VIDEO_INFO, "transcript": LABELLED, "scenes": SCENES}, include_speakers=True)
+    assert isinstance(resp, WatchResponse)
+    assert [(s.speaker, s.text) for s in resp.data.transcript] == [("A", "Who is with us?"), ("B", "Hi.")]
+    assert resp.data.speakers_error is None and resp.data.transcript_error is None
+    assert [s.description for s in resp.data.scenes] == ["Two people talk in a studio."]
+
+
+@both_watch_clients
+def test_watched_plain_text_keeps_one_line_per_turn(watch):
+    text = "A: Who is with us?\nB: Hi."
+    body, resp = watch({"video_info": VIDEO_INFO, "transcript": text, "scenes": SCENES},
+                       include_speakers=True, transcript_text=True)
+    assert body["transcript_text"] is True and body["include_speakers"] is True
+    assert resp.data.transcript == text
+
+
+@both_watch_clients
+def test_watch_speakers_error(watch):
+    result = {"video_info": VIDEO_INFO, "transcript": PLAIN, "speakers_error": SPEAKERS_ERROR, "scenes": SCENES}
+    _, resp = watch(result, include_speakers=True)
+    assert resp.status == "success"
+    assert isinstance(resp.data.speakers_error, SpeakersError)
+    assert resp.data.speakers_error.error == "speakers_not_available"
+    assert resp.data.speakers_error.message == SPEAKERS_ERROR["message"]
+    assert [s.text for s in resp.data.transcript] == ["Who is with us?", "Hi."]
+    assert all(s.speaker is None for s in resp.data.transcript)
+    assert len(resp.data.scenes) == 1
+
+
+@both_watch_clients
+def test_watch_without_the_option_is_what_it_was(watch):
+    _, resp = watch({"video_info": VIDEO_INFO, "transcript": PLAIN, "scenes": SCENES})
     assert [(s.text, s.start, s.end) for s in resp.data.transcript] == [
         ("Who is with us?", 0.0, 1.5), ("Hi.", 1.6, 2.0)]
     assert all(s.speaker is None for s in resp.data.transcript)

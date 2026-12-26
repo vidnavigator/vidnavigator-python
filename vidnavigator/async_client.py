@@ -209,6 +209,7 @@ class AsyncVidNavigatorClient:
         video_url: str,
         include_transcript: bool = True,
         transcript_text: bool = False,
+        include_speakers: Optional[bool] = None,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start watching a video and return the job's handle immediately.
@@ -219,6 +220,7 @@ class AsyncVidNavigatorClient:
             video_url=video_url,
             include_transcript=include_transcript,
             transcript_text=transcript_text,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         ))
 
@@ -228,6 +230,7 @@ class AsyncVidNavigatorClient:
         video_url: str,
         include_transcript: bool = True,
         transcript_text: bool = False,
+        include_speakers: Optional[bool] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
@@ -240,6 +243,7 @@ class AsyncVidNavigatorClient:
             video_url=video_url,
             include_transcript=include_transcript,
             transcript_text=transcript_text,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         )
         return await job.result(timeout=timeout, include_usage=include_usage)

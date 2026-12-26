@@ -254,6 +254,7 @@ class VidNavigatorClient:
         video_url: str,
         include_transcript: bool = True,
         transcript_text: bool = False,
+        include_speakers: Optional[bool] = None,
         webhook_url: Optional[str] = None,
     ) -> Job:
         """Start watching a video and return the job's handle immediately.
@@ -266,6 +267,7 @@ class VidNavigatorClient:
             video_url=video_url,
             include_transcript=include_transcript,
             transcript_text=transcript_text,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         ))
 
@@ -275,6 +277,7 @@ class VidNavigatorClient:
         video_url: str,
         include_transcript: bool = True,
         transcript_text: bool = False,
+        include_speakers: Optional[bool] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
@@ -295,6 +298,16 @@ class VidNavigatorClient:
             ``.data.transcript_error`` says why.
         transcript_text:
             Return the transcript as one string instead of segments.
+        include_speakers:
+            Add a ``speaker`` label (``A``, ``B``...) to each segment of the
+            transcript; with *transcript_text* as well, the text has one line
+            per speaker turn, each starting with its label (``A: ...``). The
+            label tells voices apart, it does not identify people. The
+            transcript then always comes from speech-to-text, even when the
+            video has captions. When the speakers of the video could not be told
+            apart, the transcript comes without labels and
+            ``.data.speakers_error`` is set. Ignored with
+            ``include_transcript=False``.
 
         Runs as a background job (``POST /watch/async`` then polling), so long
         videos are not subject to the synchronous endpoint's duration limit.
@@ -305,6 +318,7 @@ class VidNavigatorClient:
             video_url=video_url,
             include_transcript=include_transcript,
             transcript_text=transcript_text,
+            include_speakers=include_speakers,
             webhook_url=webhook_url,
         )
         return job.result(timeout=timeout, include_usage=include_usage)
