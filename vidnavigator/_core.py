@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.3.0"
+USER_AGENT = "vidnavigator-python/5.4.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -1229,6 +1229,103 @@ def get_snapchat_profile(*, username: str, include_snaps: bool = False, include_
 def get_snapchat_video(*, url: str, include_usage: bool = False) -> Request:
     """``/snapchat/video``."""
     return _snapchat("/snapchat/video", {"url": url}, include_usage, models.SnapchatVideoResponse)
+
+
+# ---------------------------------------------------------------------------
+# Facebook (no AI, answered at once)
+# ---------------------------------------------------------------------------
+
+# A call that returns many results, or reads far back to find them, takes longer than
+# the client's default timeout: it is raised to this for these calls only.
+FACEBOOK_TIMEOUT = 120.0
+
+
+def _facebook(path: str, payload: Dict[str, Any], include_usage: bool, model_cls: Any) -> Request:
+    if include_usage:
+        payload["include_usage"] = True
+    return Request("POST", path, {"json_body": payload, "min_timeout": FACEBOOK_TIMEOUT}, _model(model_cls))
+
+
+def search_facebook(
+    *,
+    query: Optional[str] = None,
+    sort: Optional[str] = None,
+    match: Optional[str] = None,
+    max_results: Optional[int] = None,
+    after_datetime: Optional[DateLike] = None,
+    before_datetime: Optional[DateLike] = None,
+    country: Optional[str] = None,
+    location_id: Optional[str] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/facebook/search``. Only the given fields are sent."""
+    if not query and not cursor:
+        raise ValueError("Pass query, or the cursor of a previous call")
+    payload = _with_optional(
+        {},
+        query=query,
+        sort=sort,
+        match=match,
+        max_results=max_results,
+        after_datetime=None if after_datetime is None else format_datetime(after_datetime),
+        before_datetime=None if before_datetime is None else format_datetime(before_datetime),
+        country=country,
+        location_id=location_id,
+        cursor=cursor,
+    )
+    return _facebook("/facebook/search", payload, include_usage, models.FacebookSearchResponse)
+
+
+def list_facebook_posts(
+    *,
+    url: Optional[str] = None,
+    max_results: Optional[int] = None,
+    after_datetime: Optional[DateLike] = None,
+    before_datetime: Optional[DateLike] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/facebook/posts``: the posts of a page, a public profile or a public group. Only the given fields are sent."""
+    if not url and not cursor:
+        raise ValueError("Pass url, or the cursor of a previous call")
+    payload = _with_optional(
+        {},
+        url=url,
+        max_results=max_results,
+        after_datetime=None if after_datetime is None else format_datetime(after_datetime),
+        before_datetime=None if before_datetime is None else format_datetime(before_datetime),
+        cursor=cursor,
+    )
+    return _facebook("/facebook/posts", payload, include_usage, models.FacebookPostsResponse)
+
+
+def get_facebook_post(*, url: str, include_usage: bool = False) -> Request:
+    """``/facebook/post``."""
+    return _facebook("/facebook/post", {"url": url}, include_usage, models.FacebookPostResponse)
+
+
+def list_facebook_comments(
+    *,
+    url: Optional[str] = None,
+    sort: Optional[str] = None,
+    include_replies: Optional[bool] = None,
+    max_results: Optional[int] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/facebook/comments``: the comments of a post and their replies. Only the given fields are sent."""
+    if not url and not cursor:
+        raise ValueError("Pass url, or the cursor of a previous call")
+    payload = _with_optional(
+        {},
+        url=url,
+        sort=sort,
+        include_replies=include_replies,
+        max_results=max_results,
+        cursor=cursor,
+    )
+    return _facebook("/facebook/comments", payload, include_usage, models.FacebookCommentsResponse)
 
 
 def search_files(*, query: str, namespace_ids: Optional[List[str]] = None,

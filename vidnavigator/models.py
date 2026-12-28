@@ -682,6 +682,180 @@ class SnapchatStory(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Facebook (/facebook/*)
+# ---------------------------------------------------------------------------
+
+
+class FacebookAuthor(BaseModel):
+    """The page or person who wrote a post or a comment. A field Facebook does not give is ``None``."""
+
+    # Facebook's ID. For a person it can be an ID that starts with "pfbid" instead of a number.
+    id: Optional[str] = None
+    name: Optional[str] = None
+    url: Optional[str] = None
+    # Link to the profile picture. It stops working after a while: use it soon after the call.
+    avatar_url: Optional[str] = Field(None, alias="avatar_url")
+
+
+class FacebookGroup(BaseModel):
+    """The group a post was published in."""
+
+    id: Optional[str] = None
+    name: Optional[str] = None
+    url: Optional[str] = None
+
+
+class FacebookReactions(BaseModel):
+    """Reactions by type, for the types Facebook details: the most frequent ones. The others are ``None``."""
+
+    like: Optional[int] = None
+    love: Optional[int] = None
+    care: Optional[int] = None
+    haha: Optional[int] = None
+    wow: Optional[int] = None
+    sad: Optional[int] = None
+    angry: Optional[int] = None
+
+    @_pre_validator("like", "love", "care", "haha", "wow", "sad", "angry")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class FacebookAttachment(BaseModel):
+    """A photo, a video or a link of a post or a comment.
+
+    A field that does not apply, or that Facebook does not give, is ``None``.
+    """
+
+    # "photo", "video" or "link".
+    type: str
+    # Facebook's ID of the photo or video; None for a link.
+    id: Optional[str] = None
+    # Address of the photo or video on Facebook, or the address a link leads to.
+    url: Optional[str] = None
+    # Link to the photo, or to the picture of the video. It stops working after a while: use it soon after the call.
+    image_url: Optional[str] = Field(None, alias="image_url")
+    # Link to the video file (MP4). It stops working after a while too.
+    video_url: Optional[str] = Field(None, alias="video_url")
+    # Length of the video in seconds.
+    duration: Optional[float] = None
+    # For a photo, the description Facebook gives of it; for a link, its title.
+    description: Optional[str] = None
+
+
+class FacebookSharedPost(BaseModel):
+    """The post that a post shares."""
+
+    id: Optional[str] = None
+    url: Optional[str] = None
+    text: str = ""
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    author: Optional[FacebookAuthor] = None
+    attachments: List[FacebookAttachment] = Field(default_factory=list)
+
+    @_pre_validator("attachments")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class FacebookPost(BaseModel):
+    """A public Facebook post: no AI analysis, no transcription.
+
+    A field Facebook does not give is ``None``. ``text``, ``reactions`` and ``attachments`` are always there.
+    """
+
+    # Facebook's ID of the post.
+    id: str
+    url: Optional[str] = None
+    # Empty for a post without text.
+    text: str = ""
+    # When the post was published (UTC).
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    author: Optional[FacebookAuthor] = None
+    # None for a post outside a group.
+    group: Optional[FacebookGroup] = None
+    # Number of reactions of all types.
+    reactions_count: Optional[int] = Field(None, alias="reactions_count")
+    reactions: FacebookReactions = Field(default_factory=FacebookReactions)
+    comments_count: Optional[int] = Field(None, alias="comments_count")
+    shares_count: Optional[int] = Field(None, alias="shares_count")
+    # Number of views, for a video.
+    views_count: Optional[int] = Field(None, alias="views_count")
+    # Photos, videos and links of the post.
+    attachments: List[FacebookAttachment] = Field(default_factory=list)
+    # The post this one shares; None when it shares none.
+    shared_post: Optional[FacebookSharedPost] = Field(None, alias="shared_post")
+
+    @_pre_validator("reactions_count", "comments_count", "shares_count", "views_count")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+    @_pre_validator("attachments")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class FacebookComment(BaseModel):
+    """A comment on a public Facebook post, or a reply to one. A field Facebook does not give is ``None``."""
+
+    # Facebook's ID of the comment.
+    id: str
+    url: Optional[str] = None
+    # Empty for a picture alone.
+    text: str = ""
+    # When the comment was published (UTC).
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    # Language of the text, as Facebook recognizes it (ISO 639-1).
+    language: Optional[str] = None
+    author: Optional[FacebookAuthor] = None
+    # Number of reactions of all types.
+    reactions_count: int = Field(0, alias="reactions_count")
+    reactions: FacebookReactions = Field(default_factory=FacebookReactions)
+    replies_count: int = Field(0, alias="replies_count")
+    # 0 for a comment, 1 or more for a reply.
+    depth: int = 0
+    # ID of the comment this reply answers; None for a comment.
+    parent_id: Optional[str] = Field(None, alias="parent_id")
+    # Pictures and videos of the comment.
+    attachments: List[FacebookAttachment] = Field(default_factory=list)
+
+    @_pre_validator("attachments")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class FacebookSource(BaseModel):
+    """The page, profile or group the posts of ``list_facebook_posts`` come from."""
+
+    # "page" (a page or a profile) or "group".
+    type: str
+    # Facebook's numeric ID.
+    id: str
+    name: Optional[str] = None
+    url: str
+
+
+class FacebookCommentedPost(BaseModel):
+    """The post whose comments ``list_facebook_comments`` lists."""
+
+    id: str
+    url: Optional[str] = None
+    # Number of comments Facebook shows on the post, replies included. It counts comments it does not
+    # show to everyone: a whole list can hold fewer.
+    comments_count: Optional[int] = Field(None, alias="comments_count")
+
+    @_pre_validator("comments_count")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+# ---------------------------------------------------------------------------
 # Async jobs (shared by /transcribe, /watch, /extract, /tweet/statement and TikTok)
 # ---------------------------------------------------------------------------
 
@@ -1672,6 +1846,78 @@ class SnapchatVideoResponse(BaseModel):
 
     status: str
     data: SnapchatVideoData
+    usage: Optional[UsageBlock] = None
+
+
+class FacebookSearchData(BaseModel):
+    query: str
+    # "latest" or "top".
+    sort: str
+    # "broad" or "all_words".
+    match: str
+    # Country of the results (ISO 3166-1 alpha-2, uppercase).
+    country: str
+    posts: List[FacebookPost] = Field(default_factory=list)
+    # Number of posts in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next posts; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class FacebookSearchResponse(BaseModel):
+    """The public posts Facebook finds for a keyword (``search_facebook``)."""
+
+    status: str
+    data: FacebookSearchData
+    usage: Optional[UsageBlock] = None
+
+
+class FacebookPostsData(BaseModel):
+    source: FacebookSource
+    posts: List[FacebookPost] = Field(default_factory=list)
+    # Number of posts in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next posts; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class FacebookPostsResponse(BaseModel):
+    """The posts of a Facebook page, public profile or public group (``list_facebook_posts``)."""
+
+    status: str
+    data: FacebookPostsData
+    usage: Optional[UsageBlock] = None
+
+
+class FacebookPostData(BaseModel):
+    post: FacebookPost
+
+
+class FacebookPostResponse(BaseModel):
+    """One Facebook post (``get_facebook_post``)."""
+
+    status: str
+    data: FacebookPostData
+    usage: Optional[UsageBlock] = None
+
+
+class FacebookCommentsData(BaseModel):
+    post: FacebookCommentedPost
+    # "top" or "latest".
+    sort: str
+    # Flat: each comment is followed by its replies (``depth``, ``parent_id``).
+    comments: List[FacebookComment] = Field(default_factory=list)
+    # Number of comments in this answer, replies included.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next comments; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class FacebookCommentsResponse(BaseModel):
+    """The comments of a Facebook post and their replies (``list_facebook_comments``)."""
+
+    status: str
+    data: FacebookCommentsData
     usage: Optional[UsageBlock] = None
 
 
