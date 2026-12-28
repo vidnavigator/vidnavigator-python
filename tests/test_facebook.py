@@ -49,11 +49,11 @@ POST = {
     "author": AUTHOR,
     "group": {"id": "345678901234567", "name": "Example Group",
               "url": "https://www.facebook.com/groups/345678901234567/"},
-    "reactions_count": 134,
+    "likes": 134,
     "reactions": {"like": 120, "love": 14},
-    "comments_count": 42,
-    "shares_count": 9,
-    "views_count": 5120,
+    "comments": 42,
+    "shares": 9,
+    "views": 5120,
     "attachments": [PHOTO, VIDEO, LINK],
     "shared_post": {
         "id": "123456789012340", "url": "https://www.facebook.com/example.user/posts/123456789012340",
@@ -65,19 +65,19 @@ POST = {
 # A post of which Facebook gives nothing but its ID: the other fields are null, never left out.
 BARE_POST = {
     "id": "123456789012346", "url": None, "text": "", "published_at": None, "author": None, "group": None,
-    "reactions_count": None, "reactions": {}, "comments_count": None, "shares_count": None, "views_count": None,
+    "likes": None, "reactions": {}, "comments": None, "shares": None, "views": None,
     "attachments": [], "shared_post": None,
 }
 COMMENT = {
     "id": "456789012345678", "url": f"{POST_URL}?comment_id=456789012345678", "text": "Example text of a comment.",
     "published_at": "2026-12-26T19:05:00Z", "language": "en",
     "author": {"id": "pfbid0ExampleExampleExample", "name": "Example User", "url": None, "avatar_url": None},
-    "reactions_count": 3, "reactions": {"like": 2, "haha": 1}, "replies_count": 1, "depth": 0, "parent_id": None,
+    "likes": 3, "reactions": {"like": 2, "haha": 1}, "replies": 1, "depth": 0, "parent_id": None,
     "attachments": [],
 }
 REPLY = {
     "id": "456789012345679", "url": None, "text": "", "published_at": "2026-12-26T19:10:00Z", "language": None,
-    "author": None, "reactions_count": 0, "reactions": {}, "replies_count": 0, "depth": 1,
+    "author": None, "likes": 0, "reactions": {}, "replies": 0, "depth": 1,
     "parent_id": "456789012345678", "attachments": [PHOTO],
 }
 USAGE = {"charges": [{"service_type": "residential_request", "quantity": 1.0, "credits": 0.005}],
@@ -96,7 +96,7 @@ SEARCH = ok({"query": "example words", "sort": "latest", "match": "broad", "coun
 POSTS = ok({"source": {"type": "page", "id": "100000000000001", "name": "Example Page", "url": PAGE_URL},
             "posts": [POST], "total_found": 1, "next_cursor": None})
 ONE_POST = ok({"post": POST})
-COMMENTS = ok({"post": {"id": "123456789012345", "url": POST_URL, "comments_count": 42}, "sort": "top",
+COMMENTS = ok({"post": {"id": "123456789012345", "url": POST_URL, "comments": 42}, "sort": "top",
                "comments": [COMMENT, REPLY], "total_found": 2, "next_cursor": "CUR2"})
 
 # (method, kwargs, path, body sent, answer, model)
@@ -220,7 +220,7 @@ def _check_the_whole_post(post):
     assert post.author.id == "100000000000001" and post.author.name == "Example Page"
     assert post.author.url == PAGE_URL and post.author.avatar_url == "https://example.com/avatar.jpg"
     assert post.group.id == "345678901234567" and post.group.name == "Example Group" and post.group.url
-    assert (post.reactions_count, post.comments_count, post.shares_count, post.views_count) == (134, 42, 9, 5120)
+    assert (post.likes, post.comments, post.shares, post.views) == (134, 42, 9, 5120)
     # The types Facebook does not detail are None.
     assert post.reactions.like == 120 and post.reactions.love == 14 and post.reactions.angry is None
     photo, video, link = post.attachments
@@ -252,8 +252,8 @@ def test_parses_a_search_and_a_post_with_null_fields(client):
     _check_the_whole_post(whole)
     assert bare.id == "123456789012346" and bare.text == "" and bare.attachments == []
     assert bare.reactions.like is None
-    for name in ("url", "published_at", "author", "group", "reactions_count", "comments_count", "shares_count",
-                 "views_count", "shared_post"):
+    for name in ("url", "published_at", "author", "group", "likes", "comments", "shares",
+                 "views", "shared_post"):
         assert getattr(bare, name) is None, name
 
 
@@ -273,24 +273,24 @@ def test_parses_the_posts_of_a_source(client, source):
 def test_parses_a_comment_and_its_reply(client):
     with patch.object(client, "_request", return_value=COMMENTS):
         data = client.list_facebook_comments(url=POST_URL).data
-    assert data.post.id == "123456789012345" and data.post.url == POST_URL and data.post.comments_count == 42
+    assert data.post.id == "123456789012345" and data.post.url == POST_URL and data.post.comments == 42
     assert data.sort == "top" and data.total_found == 2 and data.next_cursor == "CUR2"
     comment, reply = data.comments
-    assert comment.depth == 0 and comment.parent_id is None and comment.replies_count == 1
+    assert comment.depth == 0 and comment.parent_id is None and comment.replies == 1
     assert comment.published_at == datetime(2026, 12, 26, 19, 5, tzinfo=timezone.utc) and comment.language == "en"
     assert comment.author.id.startswith("pfbid") and comment.author.url is None
-    assert comment.reactions_count == 3 and comment.reactions.haha == 1
+    assert comment.likes == 3 and comment.reactions.haha == 1
     assert reply.depth == 1 and reply.parent_id == comment.id
     assert reply.text == "" and reply.url is None and reply.language is None and reply.author is None
-    assert reply.reactions_count == 0 and reply.reactions.like is None and reply.attachments[0].type == "photo"
+    assert reply.likes == 0 and reply.reactions.like is None and reply.attachments[0].type == "photo"
 
 
 def test_the_post_of_a_comments_list_can_have_no_url_and_no_count(client):
-    raw = ok({"post": {"id": "123456789012345", "url": None, "comments_count": None}, "sort": "latest",
+    raw = ok({"post": {"id": "123456789012345", "url": None, "comments": None}, "sort": "latest",
               "comments": [], "total_found": 0, "next_cursor": None})
     with patch.object(client, "_request", return_value=raw):
         data = client.list_facebook_comments(url=POST_URL, sort="latest").data
-    assert data.post.url is None and data.post.comments_count is None and data.comments == []
+    assert data.post.url is None and data.post.comments is None and data.comments == []
 
 
 def test_an_empty_page_can_have_a_next_one(client):

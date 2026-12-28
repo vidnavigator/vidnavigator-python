@@ -16,7 +16,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription) · [LIVE watch](#youtube-live-watch)
 - **Snapchat:** [Search, hashtags, topics, trending, places, profiles and videos](#snapchat)
 - **Facebook:** [Search, posts of a page or a group, one post, comments](#facebook)
-- **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription) · [LIVE watch](#tiktok-live-watch)
+- **TikTok:** [Profile videos](#tiktok-profile-videos) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription) · [LIVE watch](#tiktok-live-watch)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 5.0](#whats-new-in-500) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
 
@@ -36,7 +36,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Namespace organization and scoped search | -- | Yes |
 | Snapchat Spotlight videos, profiles and places, without AI | Yes | -- |
 | Facebook public posts (search, pages, groups) and their comments, without AI | Yes | -- |
-| TikTok profile scraping, keyword search and LIVE search | Yes | -- |
+| TikTok profile videos, keyword search and LIVE search | Yes | -- |
 | TikTok and YouTube LIVE transcription in real time | Yes | -- |
 | TikTok and YouTube LIVE watch in real time: scenes, with the text on screen | Yes | -- |
 | Tweet claim analysis | Yes | -- |
@@ -609,7 +609,7 @@ Each job operation comes in two shapes:
 | Watch (scenes and transcript) | `watch_video(...)` | `submit_watch_video(...)` |
 | Structured extraction | `extract_video_data(...)` | `submit_extract_video_data(...)` |
 | Tweet claim analysis | `get_tweet_statement(...)` | `submit_tweet_statement(...)` |
-| TikTok profile scrape | `scrape_tiktok_profile(...)` | `submit_tiktok_profile_scrape(...)` |
+| TikTok profile videos | `scrape_tiktok_profile(...)` | `submit_tiktok_profile_scrape(...)` |
 | TikTok keyword search | `search_tiktok(...)` | `submit_tiktok_search(...)` |
 | TikTok LIVE search | `search_tiktok_live(...)` | `submit_tiktok_live_search(...)` |
 
@@ -1042,7 +1042,7 @@ def vidnavigator_webhook():
 | `watch.completed` / `watch.failed` | A watch job finishes |
 | `extract_video.completed` / `extract_video.failed` | An extraction job finishes |
 | `tweet_statement.completed` / `tweet_statement.failed` | A tweet analysis finishes |
-| `tiktok_profile.completed` / `tiktok_profile.failed` | A profile scrape finishes |
+| `tiktok_profile.completed` / `tiktok_profile.failed` | A TikTok profile job finishes |
 | `tiktok_search.completed` / `tiktok_search.failed` | A keyword search finishes |
 | `tiktok_live_search.completed` / `tiktok_live_search.failed` | A LIVE search finishes |
 | `tiktok_live_transcribe.segments` / `tiktok_live_transcribe.ended` | A [LIVE transcription](#tiktok-live-transcription) started with a `webhook_url` has new final sentences, or is over. The event is a `LiveTranscriptionWebhookEvent`: `event.data.session_id`, `event.data.platform`, `event.data.segments` |
@@ -1288,7 +1288,7 @@ while page.data.next_cursor and len(posts) < 200:
     posts.extend(page.data.posts)
 
 for post in posts:
-    print(post.published_at, post.author.name if post.author else None, post.reactions_count, post.url)
+    print(post.published_at, post.author.name if post.author else None, post.likes, post.url)
     print(post.text)
 ```
 
@@ -1299,7 +1299,7 @@ page = client.list_facebook_posts(url="https://www.facebook.com/example.page", m
 print(page.data.source.type, page.data.source.name)  # page Example Page
 
 post = client.get_facebook_post(url="https://www.facebook.com/example.page/posts/123456789012345").data.post
-print(post.reactions_count, post.reactions.like, post.comments_count, post.shares_count)
+print(post.views, post.likes, post.comments, post.shares, post.reactions.love)
 for item in post.attachments:
     print(item.type, item.url, item.image_url)
 ```
@@ -1311,11 +1311,11 @@ thread = client.list_facebook_comments(
     url="https://www.facebook.com/example.page/posts/123456789012345",
     max_results=100,
 )
-print(thread.data.post.comments_count)
+print(thread.data.post.comments)  # the number Facebook shows on the post
 
 for comment in thread.data.comments:
     author = comment.author.name if comment.author else None
-    print("    " * comment.depth, author, comment.reactions_count, comment.text)  # depth: 0 for a comment, 1 or more for a reply
+    print("    " * comment.depth, author, comment.likes, comment.text)  # depth: 0 for a comment, 1 or more for a reply
 ```
 
 - **Order of a search.** `sort="latest"` (default) gives the newest posts first; `"top"` is Facebook's own order, better for days in the past.
@@ -1323,10 +1323,10 @@ for comment in thread.data.comments:
 - **Country and place.** `country` is the country whose Facebook results you get. `location_id` is the numeric ID of a Facebook place (a city, a venue): the posts tagged there come first.
 - **Dates.** `after_datetime` and `before_datetime` accept `YYYY-MM-DD` strings, ISO datetimes with a timezone, or Python `date` / `datetime` objects. A day alone in `before_datetime` is included whole.
 - **Pages.** `data.next_cursor` is the `cursor` of the next call. What you asked travels in it: beside `cursor`, only `max_results` and `include_usage` are read. An answer can hold fewer results than `max_results`, even none, and still have a `next_cursor`: the end is `next_cursor` at `None`, not an empty page.
-- **A post** (`FacebookPost`) has `id`, `url`, `text`, `published_at` (a Python `datetime`), `author`, `group` (for a post in a group), `reactions_count`, `reactions` (by type, for the most frequent ones: `like`, `love`, `care`, `haha`, `wow`, `sad`, `angry`), `comments_count`, `shares_count`, `views_count` (for a video), `attachments` and `shared_post` (the post it shares). A field Facebook does not give is `None`; `text`, `reactions` and `attachments` are always there.
+- **A post** (`FacebookPost`) has `id`, `url`, `text`, `published_at` (a Python `datetime`), `author`, `group` (for a post in a group), `views` (for a video), `likes` (the reactions of all types, the number Facebook shows), `comments`, `shares`, `reactions` (by type, for the most frequent ones: `like`, `love`, `care`, `haha`, `wow`, `sad`, `angry`), `attachments` and `shared_post` (the post it shares). A field Facebook does not give is `None`; `text`, `reactions` and `attachments` are always there.
 - **An attachment** (`FacebookAttachment`) has `type` (`"photo"`, `"video"` or `"link"`), `id`, `url`, `image_url`, `video_url` (the MP4 file), `duration` (seconds) and `description`. The links to pictures and video files (`image_url`, `video_url`, `avatar_url`) stop working after a while: use them soon after the call.
 - **A source** (`data.source` of `list_facebook_posts`) has `type` (`"page"`, also for a profile, or `"group"`), `id`, `name` and `url`.
-- **A comment** (`FacebookComment`) has `id`, `url`, `text`, `published_at`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id` (for a reply, the ID of what it answers) and `attachments`. The list is flat: each comment is followed by its replies. `sort` is `"top"` (default, Facebook's own order) or `"latest"`. Facebook counts comments it does not show to everyone: a whole list can hold fewer comments than `data.post.comments_count`. For a person, `author.id` can start with `pfbid`.
+- **A comment** (`FacebookComment`) has `id`, `url`, `text`, `published_at`, `language`, `author`, `likes` (the reactions of all types), `reactions`, `replies` (their number), `depth`, `parent_id` (for a reply, the ID of what it answers) and `attachments`. The list is flat: each comment is followed by its replies. `sort` is `"top"` (default, Facebook's own order) or `"latest"`. Facebook counts comments it does not show to everyone: a whole list can hold fewer comments than `data.post.comments`. For a person, `author.id` can start with `pfbid`.
 
 A post that holds a video works with the video methods: pass the `url` of its attachment, or the post's own, to [`get_transcript`](#transcripts), [`transcribe_video`](#speech-to-text), [`watch_video`](#watch) or [`extract_video_data`](#structured-extraction).
 
@@ -1346,7 +1346,7 @@ Billing:
 
 ---
 
-## TikTok Profile Scraping
+## TikTok Profile Videos
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
 
@@ -1362,7 +1362,7 @@ for video in result.data.videos or []:
     print(video.title, video.published_at, video.likes, video.url)
 ```
 
-To start the scrape without waiting, use `client.tiktok_profile.submit(...)` (or `submit_tiktok_profile_scrape(...)`), then call `job.result()` when you want the videos.
+To start the job without waiting, use `client.tiktok_profile.submit(...)` (or `submit_tiktok_profile_scrape(...)`), then call `job.result()` when you want the videos.
 
 | Parameter | Type | Description |
 |---|---|---|
@@ -1392,7 +1392,7 @@ while pagination and pagination.has_next:
 
 ### Download the full result
 
-Completed scrapes usually include a `download_url`: a short-lived (about 1 hour) link to one JSON file with every video. Calling `get_tiktok_profile_scrape` again creates a fresh link.
+Completed jobs usually include a `download_url`: a short-lived (about 1 hour) link to one JSON file with every video. Calling `get_tiktok_profile_scrape` again creates a fresh link.
 
 ```python
 import json
@@ -2053,6 +2053,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.4.1
+
+- **[Facebook](#facebook) counts have the names used everywhere else:** `views`, `likes`, `comments` and `shares` on a post, `likes` and `replies` on a comment. In 5.4.0 they were `views_count`, `reactions_count`, `comments_count`, `shares_count` and `replies_count`, which the API no longer sends. `likes` is the number of reactions of all types; `reactions` still gives each type.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.4.0
 
