@@ -776,19 +776,19 @@ class FacebookPost(BaseModel):
     author: Optional[FacebookAuthor] = None
     # None for a post outside a group.
     group: Optional[FacebookGroup] = None
-    # Number of reactions of all types.
-    reactions_count: Optional[int] = Field(None, alias="reactions_count")
-    reactions: FacebookReactions = Field(default_factory=FacebookReactions)
-    comments_count: Optional[int] = Field(None, alias="comments_count")
-    shares_count: Optional[int] = Field(None, alias="shares_count")
     # Number of views, for a video.
-    views_count: Optional[int] = Field(None, alias="views_count")
+    views: Optional[int] = None
+    # Number of reactions of all types, the number Facebook shows. ``reactions`` gives each type.
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    shares: Optional[int] = None
+    reactions: FacebookReactions = Field(default_factory=FacebookReactions)
     # Photos, videos and links of the post.
     attachments: List[FacebookAttachment] = Field(default_factory=list)
     # The post this one shares; None when it shares none.
     shared_post: Optional[FacebookSharedPost] = Field(None, alias="shared_post")
 
-    @_pre_validator("reactions_count", "comments_count", "shares_count", "views_count")
+    @_pre_validator("views", "likes", "comments", "shares")
     @classmethod
     def _coerce_int_fields(cls, v):
         return _coerce_optional_int(v)
@@ -812,10 +812,11 @@ class FacebookComment(BaseModel):
     # Language of the text, as Facebook recognizes it (ISO 639-1).
     language: Optional[str] = None
     author: Optional[FacebookAuthor] = None
-    # Number of reactions of all types.
-    reactions_count: int = Field(0, alias="reactions_count")
+    # Number of reactions of all types, the number Facebook shows. ``reactions`` gives each type.
+    likes: int = 0
     reactions: FacebookReactions = Field(default_factory=FacebookReactions)
-    replies_count: int = Field(0, alias="replies_count")
+    # Number of replies to this comment.
+    replies: int = 0
     # 0 for a comment, 1 or more for a reply.
     depth: int = 0
     # ID of the comment this reply answers; None for a comment.
@@ -847,9 +848,9 @@ class FacebookCommentedPost(BaseModel):
     url: Optional[str] = None
     # Number of comments Facebook shows on the post, replies included. It counts comments it does not
     # show to everyone: a whole list can hold fewer.
-    comments_count: Optional[int] = Field(None, alias="comments_count")
+    comments: Optional[int] = None
 
-    @_pre_validator("comments_count")
+    @_pre_validator("comments")
     @classmethod
     def _coerce_int_fields(cls, v):
         return _coerce_optional_int(v)

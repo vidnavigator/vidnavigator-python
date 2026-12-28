@@ -386,7 +386,7 @@ class AsyncVidNavigatorClient:
         max_likes: Optional[int] = None,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
-        """Start a TikTok profile scrape job and return its handle immediately."""
+        """Start a job that lists the videos of a TikTok profile and return its handle immediately."""
         return await self._submit(_core.submit_tiktok_profile_scrape(
             profile_url=profile_url,
             max_posts=max_posts,
@@ -411,7 +411,7 @@ class AsyncVidNavigatorClient:
         include_usage: bool = False,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
     ) -> models.TikTokProfileResponse:
-        """Scrape a TikTok profile and wait for every matching video (or the first page of *limit*)."""
+        """List the videos of a TikTok profile: wait for every matching one (or the first page of *limit*)."""
         job = await self.submit_tiktok_profile_scrape(
             profile_url=profile_url,
             max_posts=max_posts,
@@ -431,7 +431,7 @@ class AsyncVidNavigatorClient:
         limit: int = 50,
         include_usage: bool = False,
     ) -> models.TikTokProfileResponse:
-        """Fetch a TikTok profile scrape task once and retrieve a page of videos."""
+        """Fetch a TikTok profile task once and retrieve a page of videos."""
         return await self._call(_core.get_tiktok_profile_scrape(
             task_id, cursor=cursor, limit=limit, include_usage=include_usage,
         ))

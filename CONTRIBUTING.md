@@ -98,7 +98,7 @@ Some integration tests need extra inputs and are skipped unless these are set:
 
 | Variable | Enables |
 |---|---|
-| `VIDNAVIGATOR_TIKTOK_PROFILE_URL` | TikTok profile scrape lifecycle (e.g. `https://www.tiktok.com/@tiktok`) |
+| `VIDNAVIGATOR_TIKTOK_PROFILE_URL` | TikTok profile task lifecycle (e.g. `https://www.tiktok.com/@tiktok`) |
 | `VIDNAVIGATOR_TRANSCRIBE_URL` | Async transcription success path (a short non-YouTube video, e.g. a TikTok URL) |
 | `VIDNAVIGATOR_WATCH_URL` | Watch success path (a short video on any supported platform) |
 | `VIDNAVIGATOR_TWEET_ID` | Tweet claim analysis test (e.g. `1585841080431321088`) |

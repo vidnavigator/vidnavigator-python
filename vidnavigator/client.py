@@ -472,7 +472,7 @@ class VidNavigatorClient:
         max_likes: Optional[int] = None,
         webhook_url: Optional[str] = None,
     ) -> Job:
-        """Start a TikTok profile scrape job and return its handle immediately.
+        """Start a job that lists the videos of a TikTok profile and return its handle immediately.
 
         Datetime filters must be YYYY-MM-DD strings or ISO format with timezone.
         ``date`` and ``datetime`` values are accepted and serialized automatically.
@@ -507,7 +507,7 @@ class VidNavigatorClient:
         include_usage: bool = False,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
     ) -> models.TikTokProfileResponse:
-        """Scrape a TikTok profile and wait for every matching video, all pages merged.
+        """List the videos of a TikTok profile: wait for every matching one, all pages merged.
 
         Pass *limit* to get only the first page of that size, then page further
         with :meth:`get_tiktok_profile_scrape` using ``response.data.task_id``
@@ -532,7 +532,7 @@ class VidNavigatorClient:
         limit: int = 50,
         include_usage: bool = False,
     ) -> models.TikTokProfileResponse:
-        """Fetch a TikTok profile scrape task once and retrieve a page of videos.
+        """Fetch a TikTok profile task once and retrieve a page of videos.
 
         Set *include_usage* to receive a ``usage`` block (only populated once the
         task is ``completed``). Polling itself is free.
@@ -2153,7 +2153,7 @@ class VidNavigatorClient:
         :class:`~vidnavigator.models.FacebookComment`: ``depth`` is 0 for a
         comment and 1 or more for a reply, whose ``parent_id`` is the ID of
         what it answers. ``data.post`` has the post's ``id``, ``url`` and
-        ``comments_count``. Only the parameters you pass are sent.
+        ``comments`` (their number). Only the parameters you pass are sent.
 
         Parameters
         ----------
@@ -2176,7 +2176,7 @@ class VidNavigatorClient:
 
         ``data.next_cursor`` is ``None`` at the end of the list. Facebook
         counts comments it does not show to everyone: a whole list can hold
-        fewer comments than ``data.post.comments_count``. An address with no
+        fewer comments than ``data.post.comments``. An address with no
         public post raises :class:`~vidnavigator.NotFoundError`
         (``post_not_found``).
         Raises ``ValueError`` when neither *url* nor *cursor* is given.
