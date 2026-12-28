@@ -1996,6 +1996,200 @@ class VidNavigatorClient:
             url=url, include_usage=include_usage,
         ))
 
+    def search_facebook(
+        self,
+        *,
+        query: Optional[str] = None,
+        sort: Optional[str] = None,
+        match: Optional[str] = None,
+        max_results: Optional[int] = None,
+        after_datetime: Optional[DateLike] = None,
+        before_datetime: Optional[DateLike] = None,
+        country: Optional[str] = None,
+        location_id: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookSearchResponse:
+        """Search Facebook's public posts by keyword, right away (no job, no AI), one page per call.
+
+        ``data.posts`` holds the posts (:class:`~vidnavigator.models.FacebookPost`):
+        text, author, date, counts, photos, videos and links. It is empty when
+        Facebook finds none. Only the parameters you pass are sent.
+
+        Parameters
+        ----------
+        query:
+            Words to search, up to 200 characters. Required, except with *cursor*.
+        sort:
+            ``"latest"`` (the API's default: newest first) or ``"top"``
+            (Facebook's own order, better for days in the past).
+        match:
+            ``"broad"`` (the API's default: what Facebook finds, near words
+            included) or ``"all_words"``: only the posts that hold every word
+            of *query* in their text, in the post they share or in the title
+            of their link. It returns fewer posts, sometimes none.
+        max_results:
+            Number of posts, 1-100 (the API's default: 10).
+        after_datetime / before_datetime:
+            Only posts published in this window: ``YYYY-MM-DD``, an ISO
+            datetime with a timezone, or a Python ``date`` / ``datetime``. A
+            day alone in *before_datetime* is included whole.
+        country:
+            Country whose Facebook results you get (ISO 3166-1 alpha-2,
+            lowercase or uppercase). The API's default: ``FR``.
+        location_id:
+            Numeric ID of a Facebook place (a city, a venue): the posts tagged
+            there come first.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next posts. What
+            you asked travels in it: beside it, only *max_results* and
+            *include_usage* are read.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        An answer can hold fewer posts than *max_results*, or none, and still
+        have a ``next_cursor``: the end is ``next_cursor is None``.
+        :class:`~vidnavigator.ServerError` (502, ``facebook_unavailable``)
+        means Facebook did not answer: retry in a moment.
+        Raises ``ValueError`` when neither *query* nor *cursor* is given.
+        """
+        return self._call(_core.search_facebook(
+            query=query,
+            sort=sort,
+            match=match,
+            max_results=max_results,
+            after_datetime=after_datetime,
+            before_datetime=before_datetime,
+            country=country,
+            location_id=location_id,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    def list_facebook_posts(
+        self,
+        *,
+        url: Optional[str] = None,
+        max_results: Optional[int] = None,
+        after_datetime: Optional[DateLike] = None,
+        before_datetime: Optional[DateLike] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookPostsResponse:
+        """List the posts of a Facebook page, public profile or public group, newest first, without AI, one page per call.
+
+        ``data.source`` is the page or the group
+        (:class:`~vidnavigator.models.FacebookSource`), ``data.posts`` its
+        posts (:class:`~vidnavigator.models.FacebookPost`). Only the
+        parameters you pass are sent.
+
+        Parameters
+        ----------
+        url:
+            Address of the page, public profile or public group. A username
+            (``"example.page"``) or a numeric ID works for a page. Required,
+            except with *cursor*.
+        max_results:
+            Number of posts, 1-100 (the API's default: 10).
+        after_datetime / before_datetime:
+            Only posts published in this window, as in :meth:`search_facebook`.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next posts. The
+            page or group and the dates travel in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        An answer can hold fewer posts than *max_results*, or none, and still
+        have a ``next_cursor``: the posts of a group between two past dates
+        come after all its newer ones. The end is ``next_cursor is None``.
+        An address with no public page, profile or group raises
+        :class:`~vidnavigator.NotFoundError` (``source_not_found``), as does
+        one whose posts are not public (``source_not_public``).
+        Raises ``ValueError`` when neither *url* nor *cursor* is given.
+        """
+        return self._call(_core.list_facebook_posts(
+            url=url,
+            max_results=max_results,
+            after_datetime=after_datetime,
+            before_datetime=before_datetime,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    def get_facebook_post(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.FacebookPostResponse:
+        """Get one public Facebook post, with its counts at the time of the call, right away, without AI.
+
+        *url* is the address of a post, a photo, a video, a reel or a group
+        post, or a share link that leads to one (``fb.watch``,
+        ``facebook.com/share/...``). ``data.post`` is a
+        :class:`~vidnavigator.models.FacebookPost`; its comments come from
+        :meth:`list_facebook_comments`. An address with no public post raises
+        :class:`~vidnavigator.NotFoundError` (``post_not_found``); one that is
+        not the address of a post, :class:`~vidnavigator.BadRequestError`
+        (``invalid_url``).
+        """
+        return self._call(_core.get_facebook_post(
+            url=url, include_usage=include_usage,
+        ))
+
+    def list_facebook_comments(
+        self,
+        *,
+        url: Optional[str] = None,
+        sort: Optional[str] = None,
+        include_replies: Optional[bool] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookCommentsResponse:
+        """List the comments of a public Facebook post, each followed by its replies, without AI, one page per call.
+
+        ``data.comments`` is a flat list of
+        :class:`~vidnavigator.models.FacebookComment`: ``depth`` is 0 for a
+        comment and 1 or more for a reply, whose ``parent_id`` is the ID of
+        what it answers. ``data.post`` has the post's ``id``, ``url`` and
+        ``comments_count``. Only the parameters you pass are sent.
+
+        Parameters
+        ----------
+        url:
+            Address of the post, as in :meth:`get_facebook_post`. Required,
+            except with *cursor*.
+        sort:
+            ``"top"`` (the API's default: Facebook's own order) or
+            ``"latest"`` (newest first).
+        include_replies:
+            ``False`` leaves the replies out (the API's default: ``True``).
+        max_results:
+            Number of comments, 1-200 (the API's default: 30). The replies
+            count in it.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next comments.
+            The post, the sort and the replies travel in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list. Facebook
+        counts comments it does not show to everyone: a whole list can hold
+        fewer comments than ``data.post.comments_count``. An address with no
+        public post raises :class:`~vidnavigator.NotFoundError`
+        (``post_not_found``).
+        Raises ``ValueError`` when neither *url* nor *cursor* is given.
+        """
+        return self._call(_core.list_facebook_comments(
+            url=url,
+            sort=sort,
+            include_replies=include_replies,
+            max_results=max_results,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
     def search_files(
         self,
         *,

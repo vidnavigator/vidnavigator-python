@@ -28,6 +28,7 @@ vidnavigator-python/
     test_speakers.py           # include_speakers on transcriptions and watched videos: what is sent, speaker labels, speakers_error, both clients
     test_live_transcription.py # TikTok LIVE transcription: sessions, the event stream (parsing, reconnection), polling
     test_live_watch.py         # TikTok and YouTube LIVE watch: sessions, scenes, the event stream, polling, webhooks, both clients
+    test_facebook.py           # Facebook: search, posts of a page or a group, one post, comments, errors, both clients
     test_youtube_lists.py      # YouTube lists without AI: search results (filters, country), live broadcasts, channel videos, both clients
     test_webhooks.py           # Webhook signature verification tests
     test_error_mapping.py      # HTTP status -> exception mapping tests

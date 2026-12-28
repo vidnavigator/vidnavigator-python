@@ -15,6 +15,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
 - **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription) · [LIVE watch](#youtube-live-watch)
 - **Snapchat:** [Search, hashtags, topics, trending, places, profiles and videos](#snapchat)
+- **Facebook:** [Search, posts of a page or a group, one post, comments](#facebook)
 - **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription) · [LIVE watch](#tiktok-live-watch)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 5.0](#whats-new-in-500) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -34,6 +35,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | File upload, storage, and management | -- | Yes |
 | Namespace organization and scoped search | -- | Yes |
 | Snapchat Spotlight videos, profiles and places, without AI | Yes | -- |
+| Facebook public posts (search, pages, groups) and their comments, without AI | Yes | -- |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
 | TikTok and YouTube LIVE transcription in real time | Yes | -- |
 | TikTok and YouTube LIVE watch in real time: scenes, with the text on screen | Yes | -- |
@@ -151,6 +153,9 @@ for scene in resp.data.scenes:
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
 | Check one YouTube live or channel, with the latest messages of its chat | `get_youtube_live_info` | immediately |
 | Search Snapchat, or read a hashtag, topic, trending feed, place, profile or Spotlight video | `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video` | immediately |
+| Search Facebook's public posts by keyword | `search_facebook` | immediately |
+| List the posts of a Facebook page, public profile or public group | `list_facebook_posts` | immediately |
+| Get one Facebook post, or its comments with their replies | `get_facebook_post`, `list_facebook_comments` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1259,6 +1264,88 @@ Errors: `NotFoundError` with `error_code` `"hashtag_not_found"`, `"topic_not_fou
 
 ---
 
+## Facebook
+
+Four methods give Facebook's public posts and comments and answer in one call (no job, no AI): text, author, date, counts, photos, videos and links. They do not analyse or transcribe anything. A call for 100 posts can take about a minute.
+
+| Method | What it returns | Main parameters |
+|---|---|---|
+| `search_facebook` | The public posts Facebook finds for a keyword, page by page | `query`, `sort`, `match`, `max_results` (1-100, default 10), `after_datetime`, `before_datetime`, `country` (ISO 3166-1 alpha-2, lowercase or uppercase; default `FR`), `location_id`, `cursor` |
+| `list_facebook_posts` | The posts of a page, a public profile or a public group, newest first, page by page | `url` (for a page, its username or numeric ID works too), `max_results` (1-100, default 10), `after_datetime`, `before_datetime`, `cursor` |
+| `get_facebook_post` | One post, with its counts at the time of the call | `url`: a post, photo, video, reel or group post, or a share link that leads to one (`fb.watch`, `facebook.com/share/...`) |
+| `list_facebook_comments` | The comments of a post, each followed by its replies, page by page | `url` (as for `get_facebook_post`), `sort`, `include_replies` (default `True`), `max_results` (1-200, default 30, replies included), `cursor` |
+
+Every method takes its parameters by name, and `include_usage=True` to attach a per-call `usage` block. Only the parameters you give are sent.
+
+Search posts, and read the next ones with `next_cursor`:
+
+```python
+page = client.search_facebook(query="example words", after_datetime="2026-12-26", max_results=50)
+posts = list(page.data.posts)
+
+while page.data.next_cursor and len(posts) < 200:
+    page = client.search_facebook(cursor=page.data.next_cursor, max_results=50)  # the words and the dates travel in the cursor
+    posts.extend(page.data.posts)
+
+for post in posts:
+    print(post.published_at, post.author.name if post.author else None, post.reactions_count, post.url)
+    print(post.text)
+```
+
+The posts of a page or a group, and one post:
+
+```python
+page = client.list_facebook_posts(url="https://www.facebook.com/example.page", max_results=20)
+print(page.data.source.type, page.data.source.name)  # page Example Page
+
+post = client.get_facebook_post(url="https://www.facebook.com/example.page/posts/123456789012345").data.post
+print(post.reactions_count, post.reactions.like, post.comments_count, post.shares_count)
+for item in post.attachments:
+    print(item.type, item.url, item.image_url)
+```
+
+The comments of a post, with their replies:
+
+```python
+thread = client.list_facebook_comments(
+    url="https://www.facebook.com/example.page/posts/123456789012345",
+    max_results=100,
+)
+print(thread.data.post.comments_count)
+
+for comment in thread.data.comments:
+    author = comment.author.name if comment.author else None
+    print("    " * comment.depth, author, comment.reactions_count, comment.text)  # depth: 0 for a comment, 1 or more for a reply
+```
+
+- **Order of a search.** `sort="latest"` (default) gives the newest posts first; `"top"` is Facebook's own order, better for days in the past.
+- **Words of a search.** Facebook widens a search with near words, more so with `sort="latest"`. `match="all_words"` keeps only the posts that hold every word of `query` in their text, in the post they share or in the title of their link (case and accents do not count): fewer posts, sometimes none. The default is `"broad"`.
+- **Country and place.** `country` is the country whose Facebook results you get. `location_id` is the numeric ID of a Facebook place (a city, a venue): the posts tagged there come first.
+- **Dates.** `after_datetime` and `before_datetime` accept `YYYY-MM-DD` strings, ISO datetimes with a timezone, or Python `date` / `datetime` objects. A day alone in `before_datetime` is included whole.
+- **Pages.** `data.next_cursor` is the `cursor` of the next call. What you asked travels in it: beside `cursor`, only `max_results` and `include_usage` are read. An answer can hold fewer results than `max_results`, even none, and still have a `next_cursor`: the end is `next_cursor` at `None`, not an empty page.
+- **A post** (`FacebookPost`) has `id`, `url`, `text`, `published_at` (a Python `datetime`), `author`, `group` (for a post in a group), `reactions_count`, `reactions` (by type, for the most frequent ones: `like`, `love`, `care`, `haha`, `wow`, `sad`, `angry`), `comments_count`, `shares_count`, `views_count` (for a video), `attachments` and `shared_post` (the post it shares). A field Facebook does not give is `None`; `text`, `reactions` and `attachments` are always there.
+- **An attachment** (`FacebookAttachment`) has `type` (`"photo"`, `"video"` or `"link"`), `id`, `url`, `image_url`, `video_url` (the MP4 file), `duration` (seconds) and `description`. The links to pictures and video files (`image_url`, `video_url`, `avatar_url`) stop working after a while: use them soon after the call.
+- **A source** (`data.source` of `list_facebook_posts`) has `type` (`"page"`, also for a profile, or `"group"`), `id`, `name` and `url`.
+- **A comment** (`FacebookComment`) has `id`, `url`, `text`, `published_at`, `language`, `author`, `reactions_count`, `reactions`, `replies_count`, `depth`, `parent_id` (for a reply, the ID of what it answers) and `attachments`. The list is flat: each comment is followed by its replies. `sort` is `"top"` (default, Facebook's own order) or `"latest"`. Facebook counts comments it does not show to everyone: a whole list can hold fewer comments than `data.post.comments_count`. For a person, `author.id` can start with `pfbid`.
+
+A post that holds a video works with the video methods: pass the `url` of its attachment, or the post's own, to [`get_transcript`](#transcripts), [`transcribe_video`](#speech-to-text), [`watch_video`](#watch) or [`extract_video_data`](#structured-extraction).
+
+```python
+for item in post.attachments:
+    if item.type == "video":
+        print(client.transcribe_video(video_url=item.url or post.url, transcript_text=True).data.transcript)
+```
+
+Errors: `NotFoundError` with `error_code` `"source_not_found"` (no public page, profile or group at this address), `"source_not_public"` (its posts are not public) or `"post_not_found"`; `BadRequestError` with `"missing_parameter"`, `"invalid_parameter"`, `"invalid_url"` or `"invalid_cursor"` (the cursor of another method, or an altered one); `ServerError` with `error_code == "facebook_unavailable"` (502) when Facebook does not answer: retry in a moment. A search without `query`, or a list without `url`, raises `ValueError` before anything is sent, unless you pass a `cursor`. The client waits up to two minutes for these calls, or longer if its `timeout` is longer. With the [async client](#async-client): `await client.search_facebook(...)`, and the same for the three others.
+
+Billing:
+
+- `search_facebook` and `list_facebook_posts`: 1 `residential_request` per 10 posts returned, at least 1 per call. A call that reads a lot and finds little (narrow dates, `match="all_words"`) costs at least 1 per 3 pages of results read for a search, per 5 for a page or a group.
+- `get_facebook_post`: 1 `standard_request` per call. `list_facebook_comments`: 1 `standard_request` per 30 comments returned, at least 1 per call and per 10 pages read (the replies of one comment are a page). Some calls of these two are billed in `residential_request` instead, with the same count; `include_usage=True` shows which.
+- A call that fails is not charged. What each request costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
+
+---
+
 ## TikTok Profile Scraping
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
@@ -1829,7 +1916,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video`, `search_facebook`, `list_facebook_posts`, `get_facebook_post`, `list_facebook_comments`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -1910,7 +1997,7 @@ except VidNavigatorError as exc:
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
-| `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
+| `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), a [Facebook](#facebook) page, profile, group or post that does not exist or is not public (`source_not_found`, `source_not_public`, `post_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) or a LIVE watch ([TikTok](#tiktok-live-watch) or [YouTube](#youtube-live-watch)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
@@ -1919,7 +2006,7 @@ except VidNavigatorError as exc:
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes, or already watches, as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later) or did not serve a live to [transcribe](#youtube-live-transcription) or to [watch](#youtube-live-watch) (502 `live_unavailable`) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later), did not answer a [Facebook](#facebook) call (502 `facebook_unavailable`, retry in a moment) or did not serve a live to [transcribe](#youtube-live-transcription) or to [watch](#youtube-live-watch) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1966,6 +2053,11 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.4.0
+
+- **[Facebook](#facebook):** four methods on both clients, answered right away, without AI: `search_facebook` (public posts for a keyword, by date or in Facebook's own order, for a `country`), `list_facebook_posts` (the posts of a page, a public profile or a public group), `get_facebook_post` (one post, with its counts at the time of the call) and `list_facebook_comments` (the comments of a post, with their replies). The lists are read page by page with `cursor`. New models: `FacebookPost`, `FacebookAuthor`, `FacebookGroup`, `FacebookReactions`, `FacebookAttachment`, `FacebookSharedPost`, `FacebookComment`, `FacebookSource`, `FacebookCommentedPost` and one response per method.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.3.0
 

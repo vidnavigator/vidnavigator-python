@@ -1314,6 +1314,97 @@ class AsyncVidNavigatorClient:
             url=url, include_usage=include_usage,
         ))
 
+    async def search_facebook(
+        self,
+        *,
+        query: Optional[str] = None,
+        sort: Optional[str] = None,
+        match: Optional[str] = None,
+        max_results: Optional[int] = None,
+        after_datetime: Optional[DateLike] = None,
+        before_datetime: Optional[DateLike] = None,
+        country: Optional[str] = None,
+        location_id: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookSearchResponse:
+        """Search Facebook's public posts by keyword, right away (no job, no AI), one page per call.
+
+        See :meth:`VidNavigatorClient.search_facebook`.
+        """
+        return await self._call(_core.search_facebook(
+            query=query,
+            sort=sort,
+            match=match,
+            max_results=max_results,
+            after_datetime=after_datetime,
+            before_datetime=before_datetime,
+            country=country,
+            location_id=location_id,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    async def list_facebook_posts(
+        self,
+        *,
+        url: Optional[str] = None,
+        max_results: Optional[int] = None,
+        after_datetime: Optional[DateLike] = None,
+        before_datetime: Optional[DateLike] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookPostsResponse:
+        """List the posts of a Facebook page, public profile or public group, newest first, without AI, one page per call.
+
+        See :meth:`VidNavigatorClient.list_facebook_posts`.
+        """
+        return await self._call(_core.list_facebook_posts(
+            url=url,
+            max_results=max_results,
+            after_datetime=after_datetime,
+            before_datetime=before_datetime,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
+    async def get_facebook_post(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.FacebookPostResponse:
+        """Get one public Facebook post, with its counts at the time of the call, right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_facebook_post`.
+        """
+        return await self._call(_core.get_facebook_post(
+            url=url, include_usage=include_usage,
+        ))
+
+    async def list_facebook_comments(
+        self,
+        *,
+        url: Optional[str] = None,
+        sort: Optional[str] = None,
+        include_replies: Optional[bool] = None,
+        max_results: Optional[int] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.FacebookCommentsResponse:
+        """List the comments of a public Facebook post, each followed by its replies, without AI, one page per call.
+
+        See :meth:`VidNavigatorClient.list_facebook_comments`.
+        """
+        return await self._call(_core.list_facebook_comments(
+            url=url,
+            sort=sort,
+            include_replies=include_replies,
+            max_results=max_results,
+            cursor=cursor,
+            include_usage=include_usage,
+        ))
+
     async def search_files(
         self,
         *,
