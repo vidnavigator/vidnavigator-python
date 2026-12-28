@@ -946,8 +946,8 @@ class VidNavigatorClient:
         :meth:`stop_tiktok_live_transcription`, or it stops by itself, with
         ``end_reason`` ``"no_reader"``, once nobody follows it for a while.
         """
-        yield from self._stream_live_transcription_events(_core.TIKTOK_LIVE_EVENTS_PATH, session_id, after,
-                                                          reconnect)
+        yield from self._stream_live_events(_core.TIKTOK_LIVE_EVENTS_PATH, _core.live_transcription_event,
+                                            session_id, after, reconnect)
 
     def iter_tiktok_live_transcription_segments(
         self,
@@ -965,8 +965,8 @@ class VidNavigatorClient:
         It ends once the session has ended or failed and its last sentence was
         returned. Simpler than the event stream, a little less immediate.
         """
-        yield from self._iter_live_transcription_segments(self.get_tiktok_live_transcription, session_id,
-                                                          after_seq, poll_interval)
+        yield from self._iter_live_items(self.get_tiktok_live_transcription, "segments", session_id,
+                                         after_seq, poll_interval)
 
     # YouTube LIVE transcription ---------------------------------------------------
     def start_youtube_live_transcription(
@@ -1078,8 +1078,8 @@ class VidNavigatorClient:
         shared with the TikTok stream, so the ids of one stream can skip
         numbers: resuming after the last one received is all it takes.
         """
-        yield from self._stream_live_transcription_events(_core.YOUTUBE_LIVE_EVENTS_PATH, session_id, after,
-                                                          reconnect)
+        yield from self._stream_live_events(_core.YOUTUBE_LIVE_EVENTS_PATH, _core.live_transcription_event,
+                                            session_id, after, reconnect)
 
     def iter_youtube_live_transcription_segments(
         self,
@@ -1093,19 +1093,295 @@ class VidNavigatorClient:
         As :meth:`iter_tiktok_live_transcription_segments`, read with
         :meth:`get_youtube_live_transcription`.
         """
-        yield from self._iter_live_transcription_segments(self.get_youtube_live_transcription, session_id,
-                                                          after_seq, poll_interval)
+        yield from self._iter_live_items(self.get_youtube_live_transcription, "segments", session_id,
+                                         after_seq, poll_interval)
 
-    # LIVE transcription, what both platforms share ---------------------------------
-    def _stream_live_transcription_events(
+    # TikTok LIVE watch ------------------------------------------------------------
+    def start_tiktok_live_watch(
+        self,
+        room_id: Optional[str] = None,
+        username: Optional[str] = None,
+        url: Optional[str] = None,
+        *,
+        max_duration_minutes: Optional[int] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveWatchStartResponse:
+        """Start watching a TikTok LIVE room in real time. Pass exactly one of the first three.
+
+        The API writes what the LIVE shows, scene by scene, while it is on air:
+        a description of the picture and the text readable on screen. What is
+        said is not in the scenes; for the words, use
+        :meth:`start_tiktok_live_transcription` (a LIVE can be watched and
+        transcribed at the same time, in two sessions).
+
+        The call answers at once with the session (``.data.session``, its ``id``
+        and ``status`` ``"starting"``). The room is then watched until the LIVE
+        ends, you stop the session, or *max_duration_minutes* is reached. Read
+        the scenes with :meth:`stream_tiktok_live_watch_events` (each scene as
+        it is written), :meth:`get_tiktok_live_watch` (polling) or a
+        *webhook_url*. A scene typically comes five to fifteen seconds after it
+        was on air.
+
+        Parameters
+        ----------
+        room_id:
+            A LIVE room ID, e.g. the ``id`` of a :meth:`search_tiktok_live` room.
+        username:
+            The streamer, with or without ``@``: their current LIVE.
+        url:
+            ``https://www.tiktok.com/@username/live``, the profile URL, or a
+            room's ``share_url``.
+        max_duration_minutes:
+            The session stops by itself once this many minutes were watched
+            (the API's default applies when omitted).
+        webhook_url:
+            Where the API posts the scenes as they come, and the end of the
+            session. Your account-level default webhook is not used for LIVE
+            watching.
+
+        Starting a session on a room your organization already watches returns
+        the running session instead of a second one. The room must be on air: a
+        LIVE that is not raises :class:`~vidnavigator.LiveEndedError`, a room or
+        account that does not exist :class:`~vidnavigator.NotFoundError`. Past
+        the number of LIVEs your plan watches at once (TikTok and YouTube
+        together, counted apart from the LIVEs it transcribes),
+        :class:`~vidnavigator.TooManyActiveSessionsError`.
+        :class:`~vidnavigator.SystemOverloadError` means the service cannot
+        take one more room right now: nothing was started, retry after
+        ``retry_after_seconds``. The call waits up to two minutes, whatever the
+        client's ``timeout``.
+        """
+        return self._call(_core.start_tiktok_live_watch(
+            room_id=room_id,
+            username=username,
+            url=url,
+            max_duration_minutes=max_duration_minutes,
+            webhook_url=webhook_url,
+        ))
+
+    def list_tiktok_live_watches(self, status: str = "active") -> models.LiveWatchListResponse:
+        """List your organization's TikTok LIVE watch sessions, newest first.
+
+        *status* is ``"active"`` (the sessions in progress) or ``"all"`` (the
+        ended and failed ones too, for as long as they are kept).
+        """
+        return self._call(_core.list_tiktok_live_watches(status))
+
+    def get_tiktok_live_watch(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveWatchResponse:
+        """Get a LIVE watch session and a page of its scenes, in order.
+
+        ``.data.scenes`` holds the scenes whose ``seq`` is greater than
+        *after_seq*, at most *limit* of them. Pass
+        ``.data.pagination.next_after_seq`` as *after_seq* of the next call to
+        receive only what came since; ``.data.pagination.has_more`` is True
+        when more scenes already exist. This is how to follow a session by
+        polling, and how to catch up after an interruption of the event stream
+        (:meth:`iter_tiktok_live_watch_scenes` does the loop). An unknown
+        session raises :class:`~vidnavigator.NotFoundError`.
+        """
+        return self._call(_core.get_tiktok_live_watch(session_id, after_seq=after_seq, limit=limit))
+
+    def stop_tiktok_live_watch(self, session_id: str) -> models.LiveWatchStopResponse:
+        """Stop a LIVE watch session.
+
+        ``.data.session.stop_requested`` is True until the session has ended
+        (``status == "ended"``, ``end_reason == "stopped"``): the scene being
+        written is finished first. The scenes stay readable. Stopping a session
+        that is already over changes nothing and returns its final state.
+        """
+        return self._call(_core.stop_tiktok_live_watch(session_id))
+
+    def stream_tiktok_live_watch_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> Iterator[models.LiveWatchEvent]:
+        """Follow the LIVEs being watched as they happen: a generator over the API's event stream.
+
+        One connection carries the events of every TikTok watch session of your
+        organization (YouTube sessions have their own stream,
+        :meth:`stream_youtube_live_watch_events`). Pass *session_id* to keep the
+        events of one session: the generator then ends by itself after that
+        session's ``ended`` event. Each item is a
+        :class:`~vidnavigator.models.LiveWatchEvent` (``event``, ``id``,
+        ``session_id``, ``platform``, ``data``):
+
+        - ``"started"``: the session starts watching.
+        - ``"scene"``: a new scene. It is in ``event.scene`` and will not
+          change.
+        - ``"ended"``: the session is over. ``event.data`` holds ``status``,
+          ``end_reason``, ``error``, ``duration_seconds``, ``billed_seconds``,
+          ``scenes_count`` and ``ended_at``.
+
+        *after*, *reconnect*, the exceptions and closing the generator work as
+        for :meth:`stream_tiktok_live_transcription_events`: ``after=0`` with a
+        *session_id* reads the session from its first event, and a connection
+        that is cut is opened again after the last event received, so that no
+        scene is lost. Closing the generator does not stop the session (Ctrl+C
+        neither): stop it with :meth:`stop_tiktok_live_watch`, or it stops by
+        itself, with ``end_reason`` ``"no_reader"``, once nobody follows it for
+        a while.
+        """
+        yield from self._stream_live_events(_core.TIKTOK_LIVE_WATCH_EVENTS_PATH, _core.live_watch_event,
+                                            session_id, after, reconnect)
+
+    def iter_tiktok_live_watch_scenes(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SCENES_POLL_INTERVAL,
+    ) -> Iterator[models.LiveScene]:
+        """Iterate over the scenes of a session by polling, until the session is over.
+
+        A generator of :class:`~vidnavigator.models.LiveScene`, in order,
+        starting after *after_seq*: the scenes already written, then the new
+        ones as they come, read with :meth:`get_tiktok_live_watch` every
+        *poll_interval* seconds. It ends once the session has ended or failed
+        and its last scene was returned. Simpler than the event stream, a
+        little less immediate.
+        """
+        yield from self._iter_live_items(self.get_tiktok_live_watch, "scenes", session_id,
+                                         after_seq, poll_interval)
+
+    # YouTube LIVE watch -----------------------------------------------------------
+    def start_youtube_live_watch(
+        self,
+        *,
+        video_id: Optional[str] = None,
+        url: Optional[str] = None,
+        channel: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveWatchStartResponse:
+        """Start watching a YouTube live in real time. Pass exactly one of the first three.
+
+        The same session as :meth:`start_tiktok_live_watch`, with
+        ``platform == "youtube"``: its ``room`` is the live video (``id`` the
+        video ID, ``url`` its watch URL, ``author.unique_id`` the channel ID,
+        ``author.nickname`` the channel's name). Read the scenes with
+        :meth:`stream_youtube_live_watch_events`,
+        :meth:`get_youtube_live_watch` or a *webhook_url*. YouTube sends a live
+        in pieces of a few seconds: a scene typically comes ten to twenty
+        seconds after it was on air.
+
+        Parameters
+        ----------
+        video_id:
+            The ID of a YouTube video that is live now, e.g. the ``id`` of a
+            :meth:`list_youtube_live` result.
+        url:
+            The live's URL (``https://www.youtube.com/watch?v=<id>``,
+            ``https://youtu.be/<id>``, ``https://www.youtube.com/live/<id>``),
+            or a channel URL (``https://www.youtube.com/@handle``, its
+            ``/live`` page, ``https://www.youtube.com/channel/UC...``): its
+            live now.
+        channel:
+            A channel, by ``@handle``, channel URL or channel ID (``UC...``):
+            the live it broadcasts now.
+        max_duration_minutes, webhook_url:
+            As in :meth:`start_tiktok_live_watch`.
+
+        Starting a session on a live your organization already watches returns
+        the running session. A video that is not live now (ended, not started
+        yet, or not a live) raises :class:`~vidnavigator.LiveEndedError`; a
+        video that does not exist or is private, or a channel that does not
+        exist or is not live now, :class:`~vidnavigator.NotFoundError`
+        (``live_not_found``). When YouTube does not serve the live or its
+        picture (a live for members only or restricted by age, for example),
+        :class:`~vidnavigator.ServerError` (502, ``live_unavailable``).
+        :class:`~vidnavigator.TooManyActiveSessionsError` and
+        :class:`~vidnavigator.SystemOverloadError` as for TikTok. The call
+        waits up to two minutes, whatever the client's ``timeout``.
+        """
+        return self._call(_core.start_youtube_live_watch(
+            video_id=video_id,
+            url=url,
+            channel=channel,
+            max_duration_minutes=max_duration_minutes,
+            webhook_url=webhook_url,
+        ))
+
+    def list_youtube_live_watches(self, status: str = "active") -> models.LiveWatchListResponse:
+        """List your organization's YouTube LIVE watch sessions, newest first.
+
+        *status* is ``"active"`` (the sessions in progress) or ``"all"`` (the
+        ended and failed ones too, for as long as they are kept).
+        """
+        return self._call(_core.list_youtube_live_watches(status))
+
+    def get_youtube_live_watch(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveWatchResponse:
+        """Get a YouTube LIVE watch session and a page of its scenes, in order.
+
+        As :meth:`get_tiktok_live_watch`. A TikTok session, or an unknown one,
+        raises :class:`~vidnavigator.NotFoundError`.
+        """
+        return self._call(_core.get_youtube_live_watch(session_id, after_seq=after_seq, limit=limit))
+
+    def stop_youtube_live_watch(self, session_id: str) -> models.LiveWatchStopResponse:
+        """Stop a YouTube LIVE watch session. As :meth:`stop_tiktok_live_watch`."""
+        return self._call(_core.stop_youtube_live_watch(session_id))
+
+    def stream_youtube_live_watch_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> Iterator[models.LiveWatchEvent]:
+        """Follow the YouTube lives being watched as they happen: a generator over the API's event stream.
+
+        One connection carries the events of every YouTube watch session of
+        your organization; *session_id* keeps one session's. Same events,
+        parameters, reconnection and exceptions as
+        :meth:`stream_tiktok_live_watch_events`. The event ids are shared with
+        the TikTok stream, so the ids of one stream can skip numbers: resuming
+        after the last one received is all it takes.
+        """
+        yield from self._stream_live_events(_core.YOUTUBE_LIVE_WATCH_EVENTS_PATH, _core.live_watch_event,
+                                            session_id, after, reconnect)
+
+    def iter_youtube_live_watch_scenes(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SCENES_POLL_INTERVAL,
+    ) -> Iterator[models.LiveScene]:
+        """Iterate over the scenes of a YouTube session by polling, until the session is over.
+
+        As :meth:`iter_tiktok_live_watch_scenes`, read with
+        :meth:`get_youtube_live_watch`.
+        """
+        yield from self._iter_live_items(self.get_youtube_live_watch, "scenes", session_id,
+                                         after_seq, poll_interval)
+
+    # LIVE transcription and LIVE watch, what both platforms share ------------------
+    def _stream_live_events(
         self,
         path: str,
+        parse_event: Callable[[_core.ServerSentEvent], Any],
         session_id: Optional[str],
         after: Optional[int],
         reconnect: bool,
-    ) -> Iterator[models.LiveTranscriptionEvent]:
-        """The event stream of *path* (a platform's), connected again whenever it is cut."""
-        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
+    ) -> Iterator[Any]:
+        """The event stream of *path* (a platform's), connected again whenever it is cut.
+
+        *parse_event* gives its events their type: a transcription's or a watch's.
+        """
+        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect, parse_event=parse_event)
         connect_timeout = self.timeout[0] if isinstance(self.timeout, tuple) else self.timeout
         while True:
             params, headers = stream.request()
@@ -1141,19 +1417,24 @@ class VidNavigatorClient:
                 return
             time.sleep(stream.next_delay())
 
-    def _iter_live_transcription_segments(
+    def _iter_live_items(
         self,
-        get_page: Callable[..., models.LiveTranscriptionResponse],
+        get_page: Callable[..., Any],
+        kind: str,
         session_id: str,
         after_seq: int,
         poll_interval: float,
-    ) -> Iterator[models.LiveTranscriptSegment]:
-        """Every final sentence after *after_seq*, read with *get_page* (a platform's), until the session is over."""
+    ) -> Iterator[Any]:
+        """Every item after *after_seq*, read with *get_page* (a platform's), until the session is over.
+
+        *kind* is the list to read in a page: ``"segments"`` (final sentences) or ``"scenes"``.
+        """
         while True:
-            page = get_page(session_id, after_seq=after_seq, limit=_core.LIVE_SEGMENTS_PAGE)
-            for segment in page.data.segments:
-                yield segment
-            after_seq, has_more, finished = _core.next_live_segments_page(page, after_seq)
+            page = get_page(session_id, after_seq=after_seq, limit=_core.LIVE_ITEMS_PAGE)
+            items = getattr(page.data, kind)
+            for item in items:
+                yield item
+            after_seq, has_more, finished = _core.next_live_page(page, items, after_seq)
             if finished:
                 return
             if not has_more:

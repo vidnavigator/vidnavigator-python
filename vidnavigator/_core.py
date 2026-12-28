@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.2.0"
+USER_AGENT = "vidnavigator-python/5.3.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -484,7 +484,7 @@ def get_tiktok_live_search(task_id: str, *, cursor: Optional[str] = None, limit:
 
 
 # ---------------------------------------------------------------------------
-# LIVE transcription: TikTok and YouTube
+# LIVE transcription and LIVE watch: TikTok and YouTube
 # ---------------------------------------------------------------------------
 
 # Each platform has its own paths, served by the same handlers and returning the same
@@ -492,14 +492,18 @@ def get_tiktok_live_search(task_id: str, *, cursor: Optional[str] = None, limit:
 # started on; the event stream of a path carries that platform's sessions only.
 TIKTOK_LIVE_TRANSCRIBE_PATH = "/tiktok/live/transcribe"
 YOUTUBE_LIVE_TRANSCRIBE_PATH = "/youtube/live/transcribe"
+# Watching a LIVE has the same calls on paths of its own: a LIVE can be transcribed and
+# watched at the same time, in two sessions.
+TIKTOK_LIVE_WATCH_PATH = "/tiktok/live/watch"
+YOUTUBE_LIVE_WATCH_PATH = "/youtube/live/watch"
 
 
-def _start_live_transcription(path: str, **fields: Any) -> Request:
+def _start_live_session(path: str, model_cls: Any, **fields: Any) -> Request:
     """``POST`` a start: the fields given (``None`` ones are left out)."""
     # The API looks the LIVE up before it answers: the same wait as for a LIVE room.
     return Request(
         "POST", path, {"json_body": _with_optional({}, **fields), "min_timeout": LIVE_ROOM_TIMEOUT},
-        _model(models.LiveTranscriptionStartResponse),
+        _model(model_cls),
     )
 
 
@@ -515,8 +519,8 @@ def start_tiktok_live_transcription(
     webhook_url: Optional[str] = None,
 ) -> Request:
     _check_exactly_one(room_id=room_id, username=username, url=url)
-    return _start_live_transcription(
-        TIKTOK_LIVE_TRANSCRIBE_PATH,
+    return _start_live_session(
+        TIKTOK_LIVE_TRANSCRIBE_PATH, models.LiveTranscriptionStartResponse,
         # A string: room ids have 19 digits, more than a JavaScript number holds.
         room_id=None if room_id is None else str(room_id),
         username=username,
@@ -541,8 +545,8 @@ def start_youtube_live_transcription(
     webhook_url: Optional[str] = None,
 ) -> Request:
     _check_exactly_one(video_id=video_id, url=url, channel=channel)
-    return _start_live_transcription(
-        YOUTUBE_LIVE_TRANSCRIBE_PATH,
+    return _start_live_session(
+        YOUTUBE_LIVE_TRANSCRIBE_PATH, models.LiveTranscriptionStartResponse,
         video_id=video_id,
         url=url,
         channel=channel,
@@ -554,8 +558,47 @@ def start_youtube_live_transcription(
     )
 
 
-def _list_live_transcriptions(path: str, status: str) -> Request:
-    return Request("GET", path, {"params": {"status": status}}, _model(models.LiveTranscriptionListResponse))
+def start_tiktok_live_watch(
+    *,
+    room_id: Optional[str] = None,
+    username: Optional[str] = None,
+    url: Optional[str] = None,
+    max_duration_minutes: Optional[int] = None,
+    webhook_url: Optional[str] = None,
+) -> Request:
+    _check_exactly_one(room_id=room_id, username=username, url=url)
+    return _start_live_session(
+        TIKTOK_LIVE_WATCH_PATH, models.LiveWatchStartResponse,
+        # A string: room ids have 19 digits, more than a JavaScript number holds.
+        room_id=None if room_id is None else str(room_id),
+        username=username,
+        url=url,
+        max_duration_minutes=max_duration_minutes,
+        webhook_url=webhook_url,
+    )
+
+
+def start_youtube_live_watch(
+    *,
+    video_id: Optional[str] = None,
+    url: Optional[str] = None,
+    channel: Optional[str] = None,
+    max_duration_minutes: Optional[int] = None,
+    webhook_url: Optional[str] = None,
+) -> Request:
+    _check_exactly_one(video_id=video_id, url=url, channel=channel)
+    return _start_live_session(
+        YOUTUBE_LIVE_WATCH_PATH, models.LiveWatchStartResponse,
+        video_id=video_id,
+        url=url,
+        channel=channel,
+        max_duration_minutes=max_duration_minutes,
+        webhook_url=webhook_url,
+    )
+
+
+def _list_live_sessions(path: str, status: str, model_cls: Any) -> Request:
+    return Request("GET", path, {"params": {"status": status}}, _model(model_cls))
 
 
 def _live_session_path(path: str, session_id: str) -> str:
@@ -564,59 +607,85 @@ def _live_session_path(path: str, session_id: str) -> str:
     return f"{path}/{session_id}"
 
 
-def _get_live_transcription(path: str, session_id: str, after_seq: int, limit: Optional[int]) -> Request:
+def _get_live_session(path: str, session_id: str, after_seq: int, limit: Optional[int], model_cls: Any) -> Request:
     params: Dict[str, Any] = {"after_seq": after_seq}
     if limit is not None:
         params["limit"] = limit
-    return Request("GET", _live_session_path(path, session_id), {"params": params},
-                   _model(models.LiveTranscriptionResponse))
+    return Request("GET", _live_session_path(path, session_id), {"params": params}, _model(model_cls))
 
 
-def _stop_live_transcription(path: str, session_id: str) -> Request:
-    return Request("DELETE", _live_session_path(path, session_id), {},
-                   _model(models.LiveTranscriptionStopResponse))
+def _stop_live_session(path: str, session_id: str, model_cls: Any) -> Request:
+    return Request("DELETE", _live_session_path(path, session_id), {}, _model(model_cls))
 
 
 def list_tiktok_live_transcriptions(status: str = "active") -> Request:
-    return _list_live_transcriptions(TIKTOK_LIVE_TRANSCRIBE_PATH, status)
+    return _list_live_sessions(TIKTOK_LIVE_TRANSCRIBE_PATH, status, models.LiveTranscriptionListResponse)
 
 
 def get_tiktok_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
-    return _get_live_transcription(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit)
+    return _get_live_session(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit,
+                             models.LiveTranscriptionResponse)
 
 
 def stop_tiktok_live_transcription(session_id: str) -> Request:
-    return _stop_live_transcription(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id)
+    return _stop_live_session(TIKTOK_LIVE_TRANSCRIBE_PATH, session_id, models.LiveTranscriptionStopResponse)
 
 
 def list_youtube_live_transcriptions(status: str = "active") -> Request:
-    return _list_live_transcriptions(YOUTUBE_LIVE_TRANSCRIBE_PATH, status)
+    return _list_live_sessions(YOUTUBE_LIVE_TRANSCRIBE_PATH, status, models.LiveTranscriptionListResponse)
 
 
 def get_youtube_live_transcription(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
-    return _get_live_transcription(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit)
+    return _get_live_session(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id, after_seq, limit,
+                             models.LiveTranscriptionResponse)
 
 
 def stop_youtube_live_transcription(session_id: str) -> Request:
-    return _stop_live_transcription(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id)
+    return _stop_live_session(YOUTUBE_LIVE_TRANSCRIBE_PATH, session_id, models.LiveTranscriptionStopResponse)
 
 
-# Following a session by polling: the largest page the API serves, and how long to
-# wait between two calls once the sentences said so far are read.
-LIVE_SEGMENTS_PAGE = 500
+def list_tiktok_live_watches(status: str = "active") -> Request:
+    return _list_live_sessions(TIKTOK_LIVE_WATCH_PATH, status, models.LiveWatchListResponse)
+
+
+def get_tiktok_live_watch(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+    return _get_live_session(TIKTOK_LIVE_WATCH_PATH, session_id, after_seq, limit, models.LiveWatchResponse)
+
+
+def stop_tiktok_live_watch(session_id: str) -> Request:
+    return _stop_live_session(TIKTOK_LIVE_WATCH_PATH, session_id, models.LiveWatchStopResponse)
+
+
+def list_youtube_live_watches(status: str = "active") -> Request:
+    return _list_live_sessions(YOUTUBE_LIVE_WATCH_PATH, status, models.LiveWatchListResponse)
+
+
+def get_youtube_live_watch(session_id: str, *, after_seq: int = 0, limit: Optional[int] = None) -> Request:
+    return _get_live_session(YOUTUBE_LIVE_WATCH_PATH, session_id, after_seq, limit, models.LiveWatchResponse)
+
+
+def stop_youtube_live_watch(session_id: str) -> Request:
+    return _stop_live_session(YOUTUBE_LIVE_WATCH_PATH, session_id, models.LiveWatchStopResponse)
+
+
+# Following a session by polling: the largest page the API serves (sentences or scenes), and
+# how long to wait between two calls once what came so far is read.
+LIVE_ITEMS_PAGE = 500
 LIVE_SEGMENTS_POLL_INTERVAL = 2.0
+LIVE_SCENES_POLL_INTERVAL = 5.0
 
 
-def next_live_segments_page(response: Any, after_seq: int) -> Tuple[int, bool, bool]:
-    """Where a polling loop stands after one page: ``(after_seq, has_more, finished)``.
+def next_live_page(response: Any, items: List[Any], after_seq: int) -> Tuple[int, bool, bool]:
+    """Where a polling loop stands after one page of *items* (its sentences, or its scenes):
+    ``(after_seq, has_more, finished)``.
 
-    ``finished`` is True once the session is over and its last sentence was read.
+    ``finished`` is True once the session is over and its last item was read.
     """
     pagination = response.data.pagination
     if pagination is not None and pagination.next_after_seq is not None:
         after_seq = pagination.next_after_seq
-    elif response.data.segments and response.data.segments[-1].seq is not None:
-        after_seq = response.data.segments[-1].seq
+    elif items and items[-1].seq is not None:
+        after_seq = items[-1].seq
     has_more = bool(pagination is not None and pagination.has_more)
     return after_seq, has_more, response.data.session.is_finished and not has_more
 
@@ -625,6 +694,8 @@ def next_live_segments_page(response: Any, after_seq: int) -> Tuple[int, bool, b
 
 TIKTOK_LIVE_EVENTS_PATH = f"{TIKTOK_LIVE_TRANSCRIBE_PATH}/events"
 YOUTUBE_LIVE_EVENTS_PATH = f"{YOUTUBE_LIVE_TRANSCRIBE_PATH}/events"
+TIKTOK_LIVE_WATCH_EVENTS_PATH = f"{TIKTOK_LIVE_WATCH_PATH}/events"
+YOUTUBE_LIVE_WATCH_EVENTS_PATH = f"{YOUTUBE_LIVE_WATCH_PATH}/events"
 # The stream sends a comment line every 15 s when it has nothing else to send: a
 # connection that stays silent this long is dead, and is opened again.
 LIVE_EVENTS_READ_TIMEOUT = 60.0
@@ -723,8 +794,8 @@ def _event_id(raw: Optional[str]) -> Optional[int]:
     return int(raw)
 
 
-def live_transcription_event(sse: ServerSentEvent) -> Optional[models.LiveTranscriptionEvent]:
-    """The typed event of one Server-Sent Event; None when its data is not a JSON object."""
+def _event_fields(sse: ServerSentEvent) -> Optional[Dict[str, Any]]:
+    """What the events of both kinds of session share; None when the data is not a JSON object."""
     try:
         data = json.loads(sse.data)
     except ValueError:
@@ -733,29 +804,49 @@ def live_transcription_event(sse: ServerSentEvent) -> Optional[models.LiveTransc
         return None
     session_id = data.get("session_id")
     platform = data.get("platform")
+    return {
+        "event": sse.event,
+        "id": _event_id(sse.id),
+        "session_id": session_id if isinstance(session_id, str) else None,
+        "platform": platform if isinstance(platform, str) else None,
+        "data": data,
+    }
+
+
+def live_transcription_event(sse: ServerSentEvent) -> Optional[models.LiveTranscriptionEvent]:
+    """The typed event of one Server-Sent Event of a transcription stream."""
+    fields = _event_fields(sse)
+    if fields is None:
+        return None
     return models.LiveTranscriptionEvent(
-        event=sse.event,
-        id=_event_id(sse.id),
-        session_id=session_id if isinstance(session_id, str) else None,
-        platform=platform if isinstance(platform, str) else None,
-        data=data,
-        segment=parse_model(models.LiveTranscriptSegment, data) if sse.event == "final" else None,
-        partial=parse_model(models.LiveTranscriptPartial, data) if sse.event == "partial" else None,
+        **fields,
+        segment=parse_model(models.LiveTranscriptSegment, fields["data"]) if sse.event == "final" else None,
+        partial=parse_model(models.LiveTranscriptPartial, fields["data"]) if sse.event == "partial" else None,
     )
 
 
+def live_watch_event(sse: ServerSentEvent) -> Optional[models.LiveWatchEvent]:
+    """The typed event of one Server-Sent Event of a watch stream."""
+    fields = _event_fields(sse)
+    if fields is None:
+        return None
+    return models.LiveWatchEvent(
+        **fields, scene=parse_model(models.LiveScene, fields["data"]) if sse.event == "scene" else None)
+
+
 class LiveEventStream:
-    """What both clients share to follow the event stream of LIVE transcriptions.
+    """What both clients share to follow the event stream of LIVE sessions.
 
     A client opens the connections and reads their bytes. This object says what
-    to ask for (:meth:`request`), turns the bytes into events (:meth:`feed`),
+    to ask for (:meth:`request`), turns the bytes into events (:meth:`feed`,
+    with *parse_event*: a transcription's events or a watch's),
     remembers the id of the last event to resume after it, and says when the
     stream is over (``finished``), whether a failure is worth another connection
     (:meth:`retries`) and how long to wait before it (:meth:`next_delay`).
     """
 
     def __init__(self, session_id: Optional[str] = None, *, after: Optional[int] = None,
-                 reconnect: bool = True) -> None:
+                 reconnect: bool = True, parse_event: Callable[[ServerSentEvent], Any] = live_transcription_event) -> None:
         if after is not None and (isinstance(after, bool) or not isinstance(after, int) or after < 0):
             raise ValueError("after must be an event id: an integer, 0 or more")
         self.session_id = session_id or None
@@ -767,6 +858,7 @@ class LiveEventStream:
         #: True once the `ended` event of the session asked for was received.
         self.finished = False
         self._after = after
+        self._parse_event = parse_event
         self._decoder = SSEDecoder()
         self._opened = False
         self._retry: Optional[int] = None
@@ -794,13 +886,13 @@ class LiveEventStream:
             )
         self._opened = True
 
-    def feed(self, chunk: bytes) -> List[models.LiveTranscriptionEvent]:
+    def feed(self, chunk: bytes) -> List[Any]:
         """The events these bytes complete. Nothing is to be read after one that sets ``finished``."""
         if chunk:
             self._failures = 0  # the connection carries data: the next wait starts short again
-        events: List[models.LiveTranscriptionEvent] = []
+        events: List[Any] = []
         for sse in self._decoder.feed(chunk):
-            event = live_transcription_event(sse)
+            event = self._parse_event(sse)
             if event is None:
                 continue
             events.append(event)

@@ -59,19 +59,20 @@ class TooManyActiveJobsError(RateLimitExceededError):
 
 
 class TooManyActiveSessionsError(VidNavigatorError):
-    """Raised when a LIVE transcription cannot start (HTTP 429, ``too_many_active_sessions``):
-    the organization already transcribes as many LIVEs at once (TikTok and YouTube together)
-    as its own limit allows.
+    """Raised when a LIVE transcription or a LIVE watch cannot start (HTTP 429,
+    ``too_many_active_sessions``): the organization already transcribes, or already watches, as
+    many LIVEs at once (TikTok and YouTube together) as its own limit allows. The two are
+    counted apart.
 
     Not a :class:`RateLimitExceededError`: waiting and calling again does not help. Stop a
-    session (``stop_tiktok_live_transcription`` or ``stop_youtube_live_transcription``) or
-    wait for one to end, then start again.
+    session of the same kind (``stop_tiktok_live_transcription``, ``stop_tiktok_live_watch``
+    and their YouTube twins) or wait for one to end, then start again.
     """
 
 
 class LiveEndedError(VidNavigatorError):
-    """Raised when a LIVE transcription is asked on a LIVE that is not on air (HTTP 409, ``live_ended``):
-    it has ended, or the streamer is offline; on YouTube, the live has ended or not started yet,
+    """Raised when a LIVE transcription or a LIVE watch is asked on a LIVE that is not on air
+    (HTTP 409, ``live_ended``): it has ended, or the streamer is offline; on YouTube, the live has ended or not started yet,
     or the video is not a live. Nothing was started."""
 
 

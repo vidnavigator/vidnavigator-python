@@ -483,12 +483,14 @@ def test_get_usage_reads_every_meter(client):
     raw["data"]["usage"]["frame_analysis"] = {"used": 120, "unit": "frames"}
     raw["data"]["usage"]["scene_analysis_hour"] = {"used": 0.25, "unit": "hours"}
     raw["data"]["usage"]["live_transcription_hour"] = {"used": 2.5, "unit": "hours"}
+    raw["data"]["usage"]["live_watch_hour"] = {"used": 0.75, "unit": "hours"}
     with patch.object(client, "_request", return_value=raw):
         d = client.get_usage().data
     assert d.usage.watch_hour.used == 1.25 and d.usage.watch_hour.unit == "hours"
     assert d.usage.frame_analysis.used == 120 and d.usage.frame_analysis.unit == "frames"
     assert d.usage.scene_analysis_hour.used == 0.25 and d.usage.scene_analysis_hour.unit == "hours"
     assert d.usage.live_transcription_hour.used == 2.5 and d.usage.live_transcription_hour.unit == "hours"
+    assert d.usage.live_watch_hour.used == 0.75 and d.usage.live_watch_hour.unit == "hours"
     assert d.usage_period.start == "2026-11-01T00:00:00Z" and d.billing_period.interval == "month"
 
 

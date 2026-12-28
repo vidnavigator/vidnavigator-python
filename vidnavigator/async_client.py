@@ -656,8 +656,8 @@ class AsyncVidNavigatorClient:
         Closing the generator (``await events.aclose()``, or
         ``contextlib.aclosing``) closes the connection.
         """
-        events = self._stream_live_transcription_events(_core.TIKTOK_LIVE_EVENTS_PATH, session_id, after,
-                                                        reconnect)
+        events = self._stream_live_events(_core.TIKTOK_LIVE_EVENTS_PATH, _core.live_transcription_event,
+                                          session_id, after, reconnect)
         try:
             async for event in events:
                 yield event
@@ -676,8 +676,8 @@ class AsyncVidNavigatorClient:
         An async generator; see
         :meth:`VidNavigatorClient.iter_tiktok_live_transcription_segments`.
         """
-        segments = self._iter_live_transcription_segments(self.get_tiktok_live_transcription, session_id,
-                                                          after_seq, poll_interval)
+        segments = self._iter_live_items(self.get_tiktok_live_transcription, "segments", session_id,
+                                         after_seq, poll_interval)
         try:
             async for segment in segments:
                 yield segment
@@ -742,8 +742,8 @@ class AsyncVidNavigatorClient:
         Closing the generator (``await events.aclose()``, or
         ``contextlib.aclosing``) closes the connection.
         """
-        events = self._stream_live_transcription_events(_core.YOUTUBE_LIVE_EVENTS_PATH, session_id, after,
-                                                        reconnect)
+        events = self._stream_live_events(_core.YOUTUBE_LIVE_EVENTS_PATH, _core.live_transcription_event,
+                                          session_id, after, reconnect)
         try:
             async for event in events:
                 yield event
@@ -762,24 +762,190 @@ class AsyncVidNavigatorClient:
         An async generator; see
         :meth:`VidNavigatorClient.iter_youtube_live_transcription_segments`.
         """
-        segments = self._iter_live_transcription_segments(self.get_youtube_live_transcription, session_id,
-                                                          after_seq, poll_interval)
+        segments = self._iter_live_items(self.get_youtube_live_transcription, "segments", session_id,
+                                         after_seq, poll_interval)
         try:
             async for segment in segments:
                 yield segment
         finally:
             await segments.aclose()
 
-    # LIVE transcription, what both platforms share ---------------------------------
-    async def _stream_live_transcription_events(
+    # TikTok LIVE watch ------------------------------------------------------------
+    async def start_tiktok_live_watch(
+        self,
+        room_id: Optional[str] = None,
+        username: Optional[str] = None,
+        url: Optional[str] = None,
+        *,
+        max_duration_minutes: Optional[int] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveWatchStartResponse:
+        """Start watching a TikTok LIVE room in real time: its scenes and on-screen text, as they happen.
+
+        See :meth:`VidNavigatorClient.start_tiktok_live_watch`.
+        """
+        return await self._call(_core.start_tiktok_live_watch(
+            room_id=room_id,
+            username=username,
+            url=url,
+            max_duration_minutes=max_duration_minutes,
+            webhook_url=webhook_url,
+        ))
+
+    async def list_tiktok_live_watches(self, status: str = "active") -> models.LiveWatchListResponse:
+        """List your organization's TikTok LIVE watch sessions: ``"active"`` (default) or ``"all"``."""
+        return await self._call(_core.list_tiktok_live_watches(status))
+
+    async def get_tiktok_live_watch(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveWatchResponse:
+        """Get a LIVE watch session and the scenes after *after_seq*."""
+        return await self._call(_core.get_tiktok_live_watch(session_id, after_seq=after_seq, limit=limit))
+
+    async def stop_tiktok_live_watch(self, session_id: str) -> models.LiveWatchStopResponse:
+        """Stop a LIVE watch session. See :meth:`VidNavigatorClient.stop_tiktok_live_watch`."""
+        return await self._call(_core.stop_tiktok_live_watch(session_id))
+
+    async def stream_tiktok_live_watch_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> AsyncIterator[models.LiveWatchEvent]:
+        """Follow the LIVEs being watched as they happen: an async generator over the API's event stream.
+
+        ``async for event in client.stream_tiktok_live_watch_events(session_id): ...``
+        Same events, parameters and reconnection as
+        :meth:`VidNavigatorClient.stream_tiktok_live_watch_events`.
+        Closing the generator (``await events.aclose()``, or
+        ``contextlib.aclosing``) closes the connection.
+        """
+        events = self._stream_live_events(_core.TIKTOK_LIVE_WATCH_EVENTS_PATH, _core.live_watch_event,
+                                          session_id, after, reconnect)
+        try:
+            async for event in events:
+                yield event
+        finally:
+            await events.aclose()  # closing this generator closes the connection at once
+
+    async def iter_tiktok_live_watch_scenes(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SCENES_POLL_INTERVAL,
+    ) -> AsyncIterator[models.LiveScene]:
+        """Iterate over the scenes of a session by polling, until the session is over.
+
+        An async generator; see
+        :meth:`VidNavigatorClient.iter_tiktok_live_watch_scenes`.
+        """
+        scenes = self._iter_live_items(self.get_tiktok_live_watch, "scenes", session_id,
+                                       after_seq, poll_interval)
+        try:
+            async for scene in scenes:
+                yield scene
+        finally:
+            await scenes.aclose()
+
+    # YouTube LIVE watch -----------------------------------------------------------
+    async def start_youtube_live_watch(
+        self,
+        *,
+        video_id: Optional[str] = None,
+        url: Optional[str] = None,
+        channel: Optional[str] = None,
+        max_duration_minutes: Optional[int] = None,
+        webhook_url: Optional[str] = None,
+    ) -> models.LiveWatchStartResponse:
+        """Start watching a YouTube live in real time. Pass exactly one of the first three.
+
+        See :meth:`VidNavigatorClient.start_youtube_live_watch`.
+        """
+        return await self._call(_core.start_youtube_live_watch(
+            video_id=video_id,
+            url=url,
+            channel=channel,
+            max_duration_minutes=max_duration_minutes,
+            webhook_url=webhook_url,
+        ))
+
+    async def list_youtube_live_watches(self, status: str = "active") -> models.LiveWatchListResponse:
+        """List your organization's YouTube LIVE watch sessions: ``"active"`` (default) or ``"all"``."""
+        return await self._call(_core.list_youtube_live_watches(status))
+
+    async def get_youtube_live_watch(
+        self,
+        session_id: str,
+        after_seq: int = 0,
+        limit: Optional[int] = None,
+    ) -> models.LiveWatchResponse:
+        """Get a YouTube LIVE watch session and the scenes after *after_seq*."""
+        return await self._call(_core.get_youtube_live_watch(session_id, after_seq=after_seq, limit=limit))
+
+    async def stop_youtube_live_watch(self, session_id: str) -> models.LiveWatchStopResponse:
+        """Stop a YouTube LIVE watch session. See :meth:`VidNavigatorClient.stop_tiktok_live_watch`."""
+        return await self._call(_core.stop_youtube_live_watch(session_id))
+
+    async def stream_youtube_live_watch_events(
+        self,
+        session_id: Optional[str] = None,
+        *,
+        after: Optional[int] = None,
+        reconnect: bool = True,
+    ) -> AsyncIterator[models.LiveWatchEvent]:
+        """Follow the YouTube lives being watched as they happen: an async generator over the API's event stream.
+
+        See :meth:`VidNavigatorClient.stream_youtube_live_watch_events`.
+        Closing the generator (``await events.aclose()``, or
+        ``contextlib.aclosing``) closes the connection.
+        """
+        events = self._stream_live_events(_core.YOUTUBE_LIVE_WATCH_EVENTS_PATH, _core.live_watch_event,
+                                          session_id, after, reconnect)
+        try:
+            async for event in events:
+                yield event
+        finally:
+            await events.aclose()
+
+    async def iter_youtube_live_watch_scenes(
+        self,
+        session_id: str,
+        *,
+        after_seq: int = 0,
+        poll_interval: float = _core.LIVE_SCENES_POLL_INTERVAL,
+    ) -> AsyncIterator[models.LiveScene]:
+        """Iterate over the scenes of a YouTube session by polling, until the session is over.
+
+        An async generator; see
+        :meth:`VidNavigatorClient.iter_youtube_live_watch_scenes`.
+        """
+        scenes = self._iter_live_items(self.get_youtube_live_watch, "scenes", session_id,
+                                       after_seq, poll_interval)
+        try:
+            async for scene in scenes:
+                yield scene
+        finally:
+            await scenes.aclose()
+
+    # LIVE transcription and LIVE watch, what both platforms share ------------------
+    async def _stream_live_events(
         self,
         path: str,
+        parse_event: Callable[[_core.ServerSentEvent], Any],
         session_id: Optional[str],
         after: Optional[int],
         reconnect: bool,
-    ) -> AsyncIterator[models.LiveTranscriptionEvent]:
-        """The event stream of *path* (a platform's), connected again whenever it is cut."""
-        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect)
+    ) -> AsyncIterator[Any]:
+        """The event stream of *path* (a platform's), connected again whenever it is cut.
+
+        *parse_event* gives its events their type: a transcription's or a watch's.
+        """
+        stream = _core.LiveEventStream(session_id, after=after, reconnect=reconnect, parse_event=parse_event)
         while True:
             params, headers = stream.request()
             try:
@@ -810,19 +976,24 @@ class AsyncVidNavigatorClient:
                 return
             await asyncio.sleep(stream.next_delay())
 
-    async def _iter_live_transcription_segments(
+    async def _iter_live_items(
         self,
-        get_page: Callable[..., Awaitable[models.LiveTranscriptionResponse]],
+        get_page: Callable[..., Awaitable[Any]],
+        kind: str,
         session_id: str,
         after_seq: int,
         poll_interval: float,
-    ) -> AsyncIterator[models.LiveTranscriptSegment]:
-        """Every final sentence after *after_seq*, read with *get_page* (a platform's), until the session is over."""
+    ) -> AsyncIterator[Any]:
+        """Every item after *after_seq*, read with *get_page* (a platform's), until the session is over.
+
+        *kind* is the list to read in a page: ``"segments"`` (final sentences) or ``"scenes"``.
+        """
         while True:
-            page = await get_page(session_id, after_seq=after_seq, limit=_core.LIVE_SEGMENTS_PAGE)
-            for segment in page.data.segments:
-                yield segment
-            after_seq, has_more, finished = _core.next_live_segments_page(page, after_seq)
+            page = await get_page(session_id, after_seq=after_seq, limit=_core.LIVE_ITEMS_PAGE)
+            items = getattr(page.data, kind)
+            for item in items:
+                yield item
+            after_seq, has_more, finished = _core.next_live_page(page, items, after_seq)
             if finished:
                 return
             if not has_more:
