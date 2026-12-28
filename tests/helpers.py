@@ -135,6 +135,58 @@ def live_page(segments, status="listening", after_seq=0, has_more=False, partial
     }
 
 
+def live_watch_session(platform="tiktok", status="watching", session_id=LIVE_SESSION_ID, **extra):
+    """A LIVE watch session, as every `/{platform}/live/watch` answer carries it."""
+    over = status in ("ended", "failed")
+    room = (live_session if platform == "tiktok" else youtube_live_session)()["room"]
+    return {
+        "id": session_id,
+        "platform": platform,
+        "status": status,
+        "end_reason": "stopped" if status == "ended" else None,
+        "error": None,
+        "room": room,
+        "max_duration_minutes": 60,
+        "created_at": "2026-12-28T11:18:20.000Z",
+        "started_at": None if status == "starting" else "2026-12-28T11:18:24.250Z",
+        "ended_at": "2026-12-28T11:20:10.000Z" if over else None,
+        "duration_seconds": 104.9,
+        "billed_seconds": 99.4,
+        "scenes_count": 12,
+        "stop_requested": False,
+        **extra,
+    }
+
+
+def live_scene(seq, **extra):
+    """A scene of a LIVE being watched."""
+    return {
+        "seq": seq,
+        "start": seq * 6.0,
+        "end": seq * 6.0 + 5.5,
+        "description": f"Scene {seq}.",
+        "on_screen_text": "",
+        "timestamp": "2026-12-28T11:20:03.290Z",
+        **extra,
+    }
+
+
+def live_watch_page(scenes, platform="tiktok", status="watching", after_seq=0, has_more=False):
+    """A `GET /{platform}/live/watch/{session_id}` answer."""
+    return {
+        "status": "success",
+        "data": {
+            "session": live_watch_session(platform, status),
+            "scenes": scenes,
+            "pagination": {
+                "after_seq": after_seq,
+                "next_after_seq": scenes[-1]["seq"] if scenes else after_seq,
+                "has_more": has_more,
+            },
+        },
+    }
+
+
 def sse(event, data, event_id=None):
     """One Server-Sent Event, as the API writes it (bytes)."""
     head = f"id: {event_id}\n" if event_id is not None else ""

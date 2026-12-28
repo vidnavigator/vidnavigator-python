@@ -31,6 +31,14 @@ LIVE_TRANSCRIPTION_EVENT_TYPES = (
     "youtube_live_transcribe.ended",
 )
 
+#: The same for a LIVE watch session: the scenes since the previous delivery, and the end.
+LIVE_WATCH_EVENT_TYPES = (
+    "tiktok_live_watch.scenes",
+    "tiktok_live_watch.ended",
+    "youtube_live_watch.scenes",
+    "youtube_live_watch.ended",
+)
+
 
 def _to_bytes(value: Union[str, bytes]) -> bytes:
     return value.encode("utf-8") if isinstance(value, str) else value
@@ -112,6 +120,9 @@ def construct_webhook_event(
     YouTube live) come back as a
     :class:`~vidnavigator.models.LiveTranscriptionWebhookEvent`, whose ``data``
     holds the ``session_id``, the ``platform`` and the sentences or the closing state.
+    Those of a LIVE watch session (``tiktok_live_watch.scenes``, ``.ended`` and
+    ``youtube_live_watch.*``) come back as a
+    :class:`~vidnavigator.models.LiveWatchWebhookEvent`, with the scenes instead.
     """
     verify_webhook_signature(
         payload,
@@ -125,8 +136,11 @@ def construct_webhook_event(
     except ValueError as exc:
         raise WebhookSignatureError(f"Webhook body is not valid JSON: {exc}") from exc
     event_cls = models.WebhookEvent
-    if isinstance(raw, dict) and raw.get("type") in LIVE_TRANSCRIPTION_EVENT_TYPES:
+    event_type = raw.get("type") if isinstance(raw, dict) else None
+    if event_type in LIVE_TRANSCRIPTION_EVENT_TYPES:
         event_cls = models.LiveTranscriptionWebhookEvent
+    elif event_type in LIVE_WATCH_EVENT_TYPES:
+        event_cls = models.LiveWatchWebhookEvent
     if hasattr(event_cls, "model_validate"):
         return event_cls.model_validate(raw)
     return event_cls.parse_obj(raw)

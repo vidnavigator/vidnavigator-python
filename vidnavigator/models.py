@@ -1171,7 +1171,7 @@ class LiveTranscriptionError(BaseModel):
 
 
 class LiveTranscriptionRoom(BaseModel):
-    """The LIVE a session transcribes.
+    """The LIVE a session transcribes or watches.
 
     TikTok: the room (``id`` the room ID, ``url`` ``https://www.tiktok.com/@username/live``,
     ``author`` the streamer: ``unique_id`` the username, ``nickname`` the display name).
@@ -1280,10 +1280,109 @@ class LiveTranscriptionEvent(BaseModel):
 
 class LiveTranscriptionPagination(BaseModel):
     after_seq: Optional[int] = Field(None, alias="after_seq")
-    # The ``seq`` of the last sentence returned: the ``after_seq`` of the next call.
+    # The ``seq`` of the last sentence returned (of the last scene, for a LIVE being watched):
+    # the ``after_seq`` of the next call.
     next_after_seq: Optional[int] = Field(None, alias="next_after_seq")
-    # True when sentences after ``next_after_seq`` already exist.
+    # True when sentences (or scenes) after ``next_after_seq`` already exist.
     has_more: Optional[bool] = Field(None, alias="has_more")
+
+
+# ---------------------------------------------------------------------------
+# LIVE watch in real time: TikTok and YouTube
+# ---------------------------------------------------------------------------
+
+
+class LiveWatchError(BaseModel):
+    """Why a LIVE watch session failed.
+
+    ``code`` is ``"stream_unavailable"`` (the picture of the LIVE could not be
+    read), ``"description_unavailable"`` (the picture could not be described),
+    ``"no_capacity"`` (no place was free to watch the LIVE, or to go on
+    watching it) or ``"internal_error"``.
+    """
+
+    code: Optional[str] = None
+    message: Optional[str] = None
+
+
+class LiveWatchSession(BaseModel):
+    """A session that watches one LIVE in real time: a TikTok LIVE room or a YouTube live.
+
+    ``platform`` is ``"tiktok"`` or ``"youtube"``. ``status`` goes from
+    ``"starting"`` to ``"watching"`` (a few seconds later), then to
+    ``"ended"`` (``end_reason`` says why: ``"live_ended"``, ``"stopped"``,
+    ``"max_duration_reached"``, ``"insufficient_credits"`` or ``"no_reader"``:
+    nobody followed the session for a while) or ``"failed"`` (``error`` says why).
+    """
+
+    id: Optional[str] = None
+    # ``"tiktok"`` or ``"youtube"``: the platform the session was started on.
+    platform: Optional[str] = None
+    status: Optional[str] = None
+    end_reason: Optional[str] = Field(None, alias="end_reason")
+    error: Optional[LiveWatchError] = None
+    # The LIVE being watched, described as for a transcription.
+    room: Optional[LiveTranscriptionRoom] = None
+    max_duration_minutes: Optional[int] = Field(None, alias="max_duration_minutes")
+    created_at: Optional[datetime] = Field(None, alias="created_at")
+    # When the session started watching.
+    started_at: Optional[datetime] = Field(None, alias="started_at")
+    ended_at: Optional[datetime] = Field(None, alias="ended_at")
+    # Seconds of the LIVE watched so far.
+    duration_seconds: Optional[float] = Field(None, alias="duration_seconds")
+    # Seconds of the LIVE described so far: ``duration_seconds`` without the passages that
+    # were not described.
+    billed_seconds: Optional[float] = Field(None, alias="billed_seconds")
+    # Scenes so far: the ``seq`` of the last one.
+    scenes_count: Optional[int] = Field(None, alias="scenes_count")
+    # True once a stop was asked and until the session has ended.
+    stop_requested: Optional[bool] = Field(None, alias="stop_requested")
+
+    @property
+    def is_active(self) -> bool:
+        """True while the session is ``starting`` or ``watching``."""
+        return self.status in ("starting", "watching")
+
+    @property
+    def is_finished(self) -> bool:
+        """True once the session is over (``ended`` or ``failed``)."""
+        return self.status in ("ended", "failed")
+
+
+class LiveScene(BaseModel):
+    """What a LIVE shows between ``start`` and ``end``: it will not change."""
+
+    # Number of the scene in its session, from 1, without gaps.
+    seq: Optional[int] = None
+    # Seconds of LIVE watched since the start of the session. When the next scene starts
+    # later than this one ends, the picture usually did not change in between.
+    start: Optional[float] = None
+    end: Optional[float] = None
+    # What is visible: people, setting, action, objects. Not what is said.
+    description: str = ""
+    # The text readable on screen, verbatim. Empty when there is none.
+    on_screen_text: str = Field("", alias="on_screen_text")
+    # When the scene started on air, to within a few seconds (UTC).
+    timestamp: Optional[datetime] = None
+
+
+class LiveWatchEvent(BaseModel):
+    """One event of the LIVE watch event stream.
+
+    ``event`` is ``"started"``, ``"scene"`` or ``"ended"``. ``id`` is the number
+    of the event, the one to resume after. ``platform`` is the session's,
+    ``"tiktok"`` or ``"youtube"``. ``data`` is the event's JSON object as the
+    API sent it; a ``scene`` also has its scene as ``scene``. An ``ended``
+    event's ``data`` holds ``status``, ``end_reason``, ``error``,
+    ``duration_seconds``, ``billed_seconds``, ``scenes_count`` and ``ended_at``.
+    """
+
+    event: str
+    id: Optional[int] = None
+    session_id: Optional[str] = Field(None, alias="session_id")
+    platform: Optional[str] = None
+    data: Dict[str, Any] = Field(default_factory=dict)
+    scene: Optional[LiveScene] = None
 
 
 class TweetStatementData(BaseModel):
@@ -1824,6 +1923,55 @@ class LiveTranscriptionStopResponse(BaseModel):
     data: LiveTranscriptionStopData
 
 
+class LiveWatchStartData(BaseModel):
+    session: LiveWatchSession
+    # The event stream of this session: ``/v1/tiktok/live/watch/events?session_id=<id>``
+    # (``/v1/youtube/...`` for a YouTube live).
+    events_url: Optional[str] = Field(None, alias="events_url")
+    # The session and its scenes: ``/v1/tiktok/live/watch/<id>`` (``/v1/youtube/...``).
+    check_status_url: Optional[str] = Field(None, alias="check_status_url")
+
+
+class LiveWatchStartResponse(BaseModel):
+    """A session just started, or the running one when the organization already watches the LIVE."""
+
+    status: str
+    data: LiveWatchStartData
+
+
+class LiveWatchListData(BaseModel):
+    sessions: List[LiveWatchSession] = Field(default_factory=list)
+
+
+class LiveWatchListResponse(BaseModel):
+    status: str
+    data: LiveWatchListData
+
+
+class LiveWatchData(BaseModel):
+    """A session and a page of its scenes, in order."""
+
+    session: LiveWatchSession
+    scenes: List[LiveScene] = Field(default_factory=list)
+    pagination: Optional[LiveTranscriptionPagination] = None
+
+
+class LiveWatchResponse(BaseModel):
+    status: str
+    data: LiveWatchData
+
+
+class LiveWatchStopData(BaseModel):
+    session: LiveWatchSession
+
+
+class LiveWatchStopResponse(BaseModel):
+    """The session, stopped or being stopped (``stop_requested`` is then True)."""
+
+    status: str
+    data: LiveWatchStopData
+
+
 class TweetStatementResponse(BaseModel):
     status: str
     data: TweetStatementData
@@ -1987,6 +2135,45 @@ class LiveTranscriptionWebhookEvent(WebhookEvent):
     data: Optional[LiveTranscriptionWebhookData] = None  # type: ignore[assignment]
 
 
+class LiveWatchWebhookData(BaseModel):
+    """``data`` of a LIVE watch webhook event.
+
+    ``tiktok_live_watch.scenes`` (``youtube_live_watch.scenes``) carries
+    ``session_id``, ``platform`` and ``scenes``; ``tiktok_live_watch.ended``
+    (``youtube_live_watch.ended``) carries ``session_id``, ``platform`` and the
+    closing state of the session.
+    """
+
+    session_id: Optional[str] = Field(None, alias="session_id")
+    # ``"tiktok"`` or ``"youtube"``: the session's platform.
+    platform: Optional[str] = None
+    # ``scenes`` events: the scenes since the previous delivery, in order.
+    scenes: Optional[List[LiveScene]] = None
+    # ``ended`` events: ``"ended"`` or ``"failed"``.
+    status: Optional[str] = None
+    end_reason: Optional[str] = Field(None, alias="end_reason")
+    error: Optional[LiveWatchError] = None
+    duration_seconds: Optional[float] = Field(None, alias="duration_seconds")
+    billed_seconds: Optional[float] = Field(None, alias="billed_seconds")
+    scenes_count: Optional[int] = Field(None, alias="scenes_count")
+    ended_at: Optional[datetime] = Field(None, alias="ended_at")
+
+
+class LiveWatchWebhookEvent(WebhookEvent):
+    """JSON body POSTed to the ``webhook_url`` of a LIVE watch session.
+
+    ``type`` is ``"tiktok_live_watch.scenes"`` (the scenes since the previous
+    delivery) or ``"tiktok_live_watch.ended"`` (sent once, when the session is
+    over); ``"youtube_live_watch.scenes"`` and ``"youtube_live_watch.ended"``
+    for a YouTube live. Signed like every webhook; the
+    ``X-VidNavigator-Task-Id`` header holds the session id.
+    :func:`~vidnavigator.construct_webhook_event` returns this class for these
+    four types.
+    """
+
+    data: Optional[LiveWatchWebhookData] = None  # type: ignore[assignment]
+
+
 class FileNamespacesData(BaseModel):
     namespace_ids: Optional[List[str]] = Field(None, alias="namespace_ids")
     namespaces: Optional[List[NamespaceRef]] = None
@@ -2072,8 +2259,10 @@ class UsageDetails(BaseModel):
     frame_analysis: Optional[ActivityCount] = None
     # Hours of video whose scenes were analysed (unit "hours").
     scene_analysis_hour: Optional[ActivityCount] = None
-    # Hours of TikTok LIVE transcribed in real time (unit "hours").
+    # Hours of TikTok and YouTube LIVE transcribed in real time (unit "hours").
     live_transcription_hour: Optional[ActivityCount] = None
+    # Hours of TikTok and YouTube LIVE watched in real time (unit "hours").
+    live_watch_hour: Optional[ActivityCount] = None
 
 
 class UsageData(BaseModel):

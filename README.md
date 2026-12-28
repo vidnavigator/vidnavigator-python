@@ -13,9 +13,9 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - [Installation](#installation) · [Authentication](#authentication) · [Quick start](#quick-start) · [Which method should I use?](#which-method-should-i-use)
 - **Online videos:** [Transcripts](#transcripts) · [Watch](#watch) · [Structured extraction](#structured-extraction) · [Tweet claim analysis](#tweet-claim-analysis)
 - **Long-running work:** [Background jobs](#background-jobs) · [Recipes](#recipes) · [Async client](#async-client) · [Webhooks](#webhooks)
-- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription)
+- **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription) · [LIVE watch](#youtube-live-watch)
 - **Snapchat:** [Search, hashtags, topics, trending, places, profiles and videos](#snapchat)
-- **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription)
+- **TikTok:** [Profile scraping](#tiktok-profile-scraping) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription) · [LIVE watch](#tiktok-live-watch)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 5.0](#whats-new-in-500) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
 
@@ -36,6 +36,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Snapchat Spotlight videos, profiles and places, without AI | Yes | -- |
 | TikTok profile scraping, keyword search and LIVE search | Yes | -- |
 | TikTok and YouTube LIVE transcription in real time | Yes | -- |
+| TikTok and YouTube LIVE watch in real time: scenes, with the text on screen | Yes | -- |
 | Tweet claim analysis | Yes | -- |
 | Background jobs for long media, with optional signed webhooks | Yes | -- |
 
@@ -143,6 +144,8 @@ for scene in resp.data.scenes:
 | Check one TikTok LIVE room or streamer, with its latest comments | `get_tiktok_live_room` | immediately |
 | Transcribe a TikTok LIVE while it is on air | `start_tiktok_live_transcription`, then `stream_tiktok_live_transcription_events` | each sentence as it is said |
 | Transcribe a YouTube live while it is on air | `start_youtube_live_transcription`, then `stream_youtube_live_transcription_events` | each sentence as it is said |
+| Know what a TikTok LIVE shows while it is on air | `start_tiktok_live_watch`, then `stream_tiktok_live_watch_events` | each scene as it is written |
+| Know what a YouTube live shows while it is on air | `start_youtube_live_watch`, then `stream_youtube_live_watch_events` | each scene as it is written |
 | Search YouTube: its own results, without AI, page by page | `search_youtube` | immediately |
 | The same YouTube search, each video found analysed against your query and ranked | `search_youtube(..., analyze=True)` | immediately |
 | List the YouTube broadcasts live now for a keyword | `list_youtube_live` | immediately |
@@ -335,7 +338,7 @@ print(resp.usage.charge_for("watch_hour").quantity)       # hours of video charg
 job = client.watch.resume(saved_task_id)                  # the same handle, later
 ```
 
-Errors worth handling: `NotFoundError` with `error_code == "frames_not_available"` (a live stream, or a clip of a few seconds, has no picture to read) and `BadRequestError` with `error_code == "video_too_long"` (videos longer than 2 hours are not accepted, except on YouTube).
+Errors worth handling: `NotFoundError` with `error_code == "frames_not_available"` (a live stream, or a clip of a few seconds, has no picture to read; for a LIVE that is on air, see [TikTok](#tiktok-live-watch) and [YouTube](#youtube-live-watch) LIVE watch) and `BadRequestError` with `error_code == "video_too_long"` (videos longer than 2 hours are not accepted, except on YouTube).
 
 ---
 
@@ -1039,6 +1042,8 @@ def vidnavigator_webhook():
 | `tiktok_live_search.completed` / `tiktok_live_search.failed` | A LIVE search finishes |
 | `tiktok_live_transcribe.segments` / `tiktok_live_transcribe.ended` | A [LIVE transcription](#tiktok-live-transcription) started with a `webhook_url` has new final sentences, or is over. The event is a `LiveTranscriptionWebhookEvent`: `event.data.session_id`, `event.data.platform`, `event.data.segments` |
 | `youtube_live_transcribe.segments` / `youtube_live_transcribe.ended` | The same for a [YouTube LIVE transcription](#youtube-live-transcription) |
+| `tiktok_live_watch.scenes` / `tiktok_live_watch.ended` | A [LIVE watch](#tiktok-live-watch) started with a `webhook_url` has new scenes, or is over. The event is a `LiveWatchWebhookEvent`: `event.data.session_id`, `event.data.platform`, `event.data.scenes` |
+| `youtube_live_watch.scenes` / `youtube_live_watch.ended` | The same for a [YouTube LIVE watch](#youtube-live-watch) |
 
 `construct_webhook_event` rejects deliveries whose timestamp is more than 5 minutes from the current time. Change the window with `tolerance_seconds=` (or pass `None` to skip the check). To verify without parsing, use `verify_webhook_signature(body, header, secret)`, which raises the same `WebhookSignatureError`.
 
@@ -1529,6 +1534,100 @@ A video that is not live now (ended, not started yet, or not a live) raises `Liv
 
 ---
 
+## TikTok LIVE Watch
+
+`start_tiktok_live_watch` watches a TikTok LIVE room while it is on air: it writes what the picture shows, scene by scene, with the text readable on screen. It starts a **session** on a room that is on air (by room id, by streamer, or by LIVE URL) and returns at once; the room is then watched until the LIVE ends, you stop the session, or `max_duration_minutes` is reached. How many LIVEs can be watched at once depends on the plan: see the [limits](https://docs.vidnavigator.com/api-reference/rate-limiting).
+
+What is said is not in the scenes: for the words, use [LIVE transcription](#tiktok-live-transcription). A LIVE can be watched and transcribed at the same time, in two sessions. For a recorded video, use [`watch_video`](#watch).
+
+```python
+started = client.start_tiktok_live_watch(username="tiktok", max_duration_minutes=10)
+session = started.data.session
+
+# Each scene as it is written, over one connection. after=0 reads the session from its first event.
+for event in client.stream_tiktok_live_watch_events(session.id, after=0):
+    if event.event == "scene":
+        scene = event.scene
+        print(f"[{scene.start:.1f}s - {scene.end:.1f}s] {scene.description}")
+        if scene.on_screen_text:
+            print("  on screen:", scene.on_screen_text)
+    elif event.event == "ended":
+        print("over:", event.data["end_reason"])
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `room_id` | `str` | A LIVE room id, e.g. the `id` of a [LIVE search](#tiktok-live-search) room |
+| `username` | `str` | The streamer, with or without `@`: their current LIVE |
+| `url` | `str` | `https://www.tiktok.com/@username/live`, the profile URL, or a room's `share_url` |
+| `max_duration_minutes` | `int` | The session stops by itself once this many minutes were watched |
+| `webhook_url` | `str` | Optional: the scenes and the end of the session are posted there. See [Webhooks](#webhooks); your account-level default webhook is not used here. |
+
+Pass exactly one of `room_id`, `username` or `url`. Starting a session on a room your organization already watches returns the running session, not a second one.
+
+**A scene** (`LiveScene`) has `seq` (from 1, without gaps), `start` and `end` in seconds of LIVE watched since the start of the session, `description`, `on_screen_text` (empty when there is none) and `timestamp`. It typically comes five to fifteen seconds after it was on air, and never changes. A person, a place or an object already seen is referred to as such ("the same woman").
+
+**The event stream.** `stream_tiktok_live_watch_events(session_id)` is a generator of `LiveWatchEvent` (`event`, `id`, `session_id`, `platform`, `data`):
+
+- `"started"`: the session starts watching.
+- `"scene"`: a new scene, in `event.scene`.
+- `"ended"`: the session is over. `event.data` has `status`, `end_reason`, `error`, `duration_seconds`, `billed_seconds` and `scenes_count`.
+
+`after`, `reconnect`, the reconnection by the SDK and closing the generator work as for the [transcription stream](#tiktok-live-transcription). Without a `session_id`, the stream carries the events of every TikTok watch session of your organization.
+
+**Polling instead.** `get_tiktok_live_watch(session_id, after_seq)` returns the session and the scenes after `after_seq`; `iter_tiktok_live_watch_scenes(session_id)` does the loop and yields every scene until the session is over:
+
+```python
+for scene in client.iter_tiktok_live_watch_scenes(session.id):
+    print(scene.seq, scene.description)
+
+state = client.get_tiktok_live_watch(session.id).data.session
+print(state.status, state.end_reason, state.scenes_count)  # "ended" "max_duration_reached" 84
+```
+
+`list_tiktok_live_watches()` lists the sessions in progress (`"all"` adds the ended ones), and `stop_tiktok_live_watch(session_id)` stops one. A session nobody follows for a while (no stream open on it, no read, no webhook delivering) stops by itself with `end_reason` `"no_reader"`. With the [async client](#async-client), the same methods are awaited, and the two generators are read with `async for`.
+
+A LIVE that is not on air raises `LiveEndedError`; a room or account that does not exist raises `NotFoundError` (`live_not_found`), as does an unknown session (`session_not_found`). `SystemOverloadError` means the service cannot take one more LIVE right now: nothing was started, retry after `exc.retry_after_seconds`. `TooManyActiveSessionsError` means your organization already watches as many LIVEs at once as it may, TikTok and YouTube together and counted apart from the LIVEs it transcribes: stop a session or wait for one to end. `AccessDeniedError` means the plan does not include it.
+
+How long sessions and scenes are kept, the limits and the prices: see the [documentation](https://docs.vidnavigator.com).
+
+---
+
+## YouTube LIVE Watch
+
+`start_youtube_live_watch` watches a YouTube live while it is on air: the same sessions, scenes, events and options as [TikTok LIVE watch](#tiktok-live-watch), on YouTube's own paths. Identify the live by `video_id`, by `url`, or by `channel` (the live it broadcasts now).
+
+```python
+started = client.start_youtube_live_watch(channel="@newschannel", max_duration_minutes=10)
+session = started.data.session
+print(session.platform, session.room.id, session.room.author.nickname)  # youtube aBcDeFgHiJk News Channel
+
+for event in client.stream_youtube_live_watch_events(session.id, after=0):
+    if event.event == "scene":
+        print(f"[{event.scene.start:.1f}s] {event.scene.description} | {event.scene.on_screen_text}")
+    elif event.event == "ended":
+        print("over:", event.data["end_reason"])
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `video_id` | `str` | The ID of a video that is live now, e.g. the `id` of a [live broadcast](#live-broadcasts) |
+| `url` | `str` | The live's URL (`https://www.youtube.com/watch?v=<id>`, `https://youtu.be/<id>`, `https://www.youtube.com/live/<id>`), or a channel URL (`https://www.youtube.com/@handle`, its `/live` page, `https://www.youtube.com/channel/UC...`): its live now |
+| `channel` | `str` | A channel, by `@handle`, channel URL or channel ID (`UC...`): the live it broadcasts now |
+| `max_duration_minutes`, `webhook_url` | | As for [TikTok](#tiktok-live-watch) |
+
+Pass exactly one of `video_id`, `url` or `channel`, by name: otherwise `ValueError` is raised before anything is sent. Starting a session on a live your organization already watches returns the running session, not a second one.
+
+- **The session** is the same `LiveWatchSession`, with `platform == "youtube"`; its `room` is the live video, as for [YouTube LIVE transcription](#youtube-live-transcription).
+- **The other methods** work as TikTok's: `stream_youtube_live_watch_events`, `iter_youtube_live_watch_scenes`, `get_youtube_live_watch`, `list_youtube_live_watches` and `stop_youtube_live_watch`, on both clients.
+- **Each platform has its own paths.** The YouTube methods see YouTube sessions only: a TikTok session's id raises `NotFoundError` there.
+- **Timing.** YouTube sends a live in pieces of a few seconds: a scene typically comes ten to twenty seconds after it was on air.
+- **Webhooks.** A session started with a `webhook_url` sends `youtube_live_watch.scenes` and `youtube_live_watch.ended`; `construct_webhook_event` returns them as a `LiveWatchWebhookEvent`.
+
+The errors are those of [YouTube LIVE transcription](#youtube-live-transcription): `LiveEndedError`, `NotFoundError` (`live_not_found`), `ServerError` (502, `live_unavailable`: YouTube does not serve the live or its picture), `TooManyActiveSessionsError`, `SystemOverloadError` and `AccessDeniedError`.
+
+---
+
 ## Semantic Search
 
 ### Search YouTube
@@ -1783,7 +1882,7 @@ if usage.usage:
         print(f"Scene analysis hours: {usage.usage.scene_analysis_hour.used}")
 ```
 
-`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`. `usage.usage.live_transcription_hour` (unit `"hours"`) counts the hours of TikTok and YouTube LIVE transcribed.
+`usage_period` and `billing_period` have `start` and `end` as ISO date strings, or `None` when the account has no subscription period. `usage.usage.frame_analysis` (unit `"frames"`) counts the scenes charged in the former unit, before `watch_hour`. `usage.usage.live_transcription_hour` (unit `"hours"`) counts the hours of TikTok and YouTube LIVE transcribed, and `usage.usage.live_watch_hour` those watched.
 
 ---
 
@@ -1813,14 +1912,14 @@ except VidNavigatorError as exc:
 | `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
 | `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
-| `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) asked on a LIVE that is not on air (`live_ended`) |
+| `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) or a LIVE watch ([TikTok](#tiktok-live-watch) or [YouTube](#youtube-live-watch)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
 | `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
-| `TooManyActiveSessionsError` | 429 | Your organization already transcribes as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
+| `TooManyActiveSessionsError` | 429 | Your organization already transcribes, or already watches, as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later) or did not serve a [live to transcribe](#youtube-live-transcription) (502 `live_unavailable`) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later) or did not serve a live to [transcribe](#youtube-live-transcription) or to [watch](#youtube-live-watch) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -1867,6 +1966,13 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.3.0
+
+- **[TikTok](#tiktok-live-watch) and [YouTube](#youtube-live-watch) LIVE watch in real time:** `start_tiktok_live_watch` and `start_youtube_live_watch` start a session on a LIVE that is on air and write what its picture shows, scene by scene, with the text on screen. `stream_*_live_watch_events` yields each scene as it is written, `iter_*_live_watch_scenes` does the same by polling, and `get_`, `list_` and `stop_` manage the sessions, on both clients. New models: `LiveWatchSession`, `LiveScene`, `LiveWatchEvent`.
+- **Webhooks:** `construct_webhook_event` returns a `LiveWatchWebhookEvent` for `tiktok_live_watch.scenes`, `tiktok_live_watch.ended`, `youtube_live_watch.scenes` and `youtube_live_watch.ended`.
+- **`get_usage`** reports `usage.live_watch_hour`.
+- `openapi.json` copied from the API.
 
 ## What's new in 5.2.0
 
