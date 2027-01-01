@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.5.0"
+USER_AGENT = "vidnavigator-python/5.6.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -163,6 +163,7 @@ def get_transcript(
     metadata_only: bool = False,
     fallback_to_metadata: bool = False,
     transcript_text: bool = False,
+    translate_to: Optional[str] = None,
     include_usage: bool = False,
 ) -> Request:
     payload: Dict[str, Any] = {
@@ -174,7 +175,9 @@ def get_transcript(
     }
     if language:
         payload["language"] = language
-    return _json("POST", "/transcript", payload, models.TranscriptResponse)
+    return _json(
+        "POST", "/transcript", _with_optional(payload, translate_to=translate_to), models.TranscriptResponse,
+    )
 
 
 def submit_transcribe_video(
@@ -183,11 +186,13 @@ def submit_transcribe_video(
     transcript_text: bool = False,
     all_videos: bool = False,
     include_speakers: Optional[bool] = None,
+    translate_to: Optional[str] = None,
     webhook_url: Optional[str] = None,
 ) -> Request:
     payload = _with_optional(
         {"video_url": video_url, "transcript_text": transcript_text, "all_videos": all_videos},
         include_speakers=include_speakers,
+        translate_to=translate_to,
         webhook_url=webhook_url,
     )
     return _submit("transcribe", _json("POST", "/transcribe/async", payload, models.AsyncJobSubmitResponse))

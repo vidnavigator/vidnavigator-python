@@ -56,9 +56,13 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Dailymotion | Yes | Yes | Yes | - |
 | Loom | Yes | Yes | Yes | - |
 | Snapchat | Yes, when Snapchat has a transcript | Yes | Yes | Yes (highlights: `img_index`, `all_videos`) |
-| Uploaded files | Yes | Yes | - | - |
+| Rumble | Yes | Yes | Yes | - |
+| Uploaded files | Yes | Yes | Yes, for a video file ([`watch_file`](#scenes-of-a-file)) | - |
+| Direct link to a public audio or video file | - | Yes | Yes, for a video file | - |
 
 > **Transcript** = fast extraction of the platform's own captions, via `get_transcript`. **Transcribe** = speech-to-text by AI models, via `transcribe_video`. Use it when captions are unavailable. **Watch** = what the video shows, scene by scene, next to its transcript, via `watch_video`.
+
+A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed as `video_url`, like the URL of any other video. `extract_video_data` takes it too.
 
 **Supported upload formats:** mp4, webm, mov, avi, wmv, flv, mkv, m4a, mp3, mpeg, mpga, wav.
 
@@ -135,6 +139,7 @@ for scene in resp.data.scenes:
 |---|---|---|
 | Get the captions of a video (fast, cheap) | `get_transcript` | immediately |
 | Transcribe audio when there are no captions (Instagram, TikTok, ...) | `transcribe_video` | when the job finishes |
+| Get a transcript in another language | `get_transcript(..., translate_to="fr")` or `transcribe_video(..., translate_to="fr")` | as the method |
 | See what a video shows, scene by scene, with its transcript | `watch_video` | when the job finishes |
 | Summarize a video or ask a question about it | `extract_video_data(..., what_to_extract="...")` | when the job finishes |
 | Answer from what a video shows as well (text on screen, little or no speech) | `extract_video_data(..., include_scenes=True)` | when the job finishes |
@@ -201,6 +206,7 @@ print(resp.data.transcript)
 | `video_url` | `str` | URL of the video |
 | `language` | `str` | ISO 639-1 language code (e.g. `"en"`, `"fr"`) |
 | `transcript_text` | `bool` | Return the transcript as a single string instead of segments |
+| `translate_to` | `str` | Also return the transcript in this language, in `translation` (2-letter code, such as `"fr"`). See [Translate a transcript](#translate-a-transcript). |
 | `metadata_only` | `bool` | Return only video metadata, no transcript |
 | `fallback_to_metadata` | `bool` | Return metadata with an empty transcript instead of raising `NotFoundError` when no captions exist |
 | `include_usage` | `bool` | Attach a per-call `usage` block (see [Per-call usage](#per-call-usage)) |
@@ -254,9 +260,33 @@ When the speakers could not be told apart, the transcript comes without labels a
 | `transcript_text` | `bool` | Return the transcript as a single string instead of segments |
 | `all_videos` | `bool` | Carousel posts only: transcribe every video. Returns `carousel_info` and `videos` instead of `video_info` and `transcript`. |
 | `include_speakers` | `bool` | Add a `speaker` label (`A`, `B`...) to each segment. It tells voices apart, it does not identify people. With `transcript_text`, the text has one line per speaker turn, each starting with its label (`A: ...`). |
+| `translate_to` | `str` | Also return the transcript in this language, in `translation` (2-letter code, such as `"fr"`). See [Translate a transcript](#translate-a-transcript). |
 | `include_usage` | `bool` | Attach a `usage` block to the result |
 | `webhook_url` | `str` | Optional; see [Webhooks](#webhooks) |
 | `timeout` | `float` | Seconds to wait for the job (default 3600; `None` waits indefinitely). See [Timeouts](#timeouts-never-lose-the-task_id). |
+
+### Translate a transcript
+
+Pass `translate_to` to `get_transcript` or `transcribe_video` to also get the transcript in another language. `transcript` stays in the language of the video, and `translation` holds the other one:
+
+```python
+resp = client.get_transcript(video_url="https://www.youtube.com/watch?v=VIDEO_ID", translate_to="fr")
+
+if resp.data.translation:
+    for segment in resp.data.translation.transcript:
+        print(f"[{segment.start:.1f}s] {segment.text}")
+    # [0.0s] Bonjour à tous.
+elif resp.data.translation_error:
+    print(resp.data.translation_error.error)  # e.g. "translation_not_available"
+```
+
+- **One segment for each segment:** the translation has the times and the `speaker` of the original, so it can be used as subtitles. With `transcript_text=True`, both are one text.
+- **`translation.source_language`** is the main language of the video, `None` when it could not be told. When it is the language you ask for, `translation` holds the words of the video as they are.
+- **A translation never costs you the transcript.** When it could not be made, the call succeeds, `translation` is `None` and `translation_error` says why: `translation_not_available` (try again later) or `insufficient_credits`.
+- **All the videos of a post:** with `all_videos=True`, each video has its own `translation`.
+- **Languages:** `ar`, `bg`, `bn`, `ca`, `cs`, `da`, `de`, `el`, `en`, `es`, `fa`, `fi`, `fr`, `gu`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `kn`, `ko`, `ml`, `mr`, `ms`, `nl`, `no`, `pa`, `pl`, `pt`, `ro`, `ru`, `sk`, `sv`, `sw`, `ta`, `te`, `th`, `tl`, `tr`, `uk`, `ur`, `vi`, `zh`. Another code raises `BadRequestError` with `error_code == "invalid_translate_to"`, and nothing is billed.
+
+What a translation is billed: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 
 ### Captions first, speech-to-text as a fallback
 
@@ -2071,6 +2101,13 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.6.0
+
+- **[Transcripts in another language](#translate-a-transcript):** `get_transcript(..., translate_to="fr")` and `transcribe_video(..., translate_to="fr")` also return the transcript in the language you choose, among 45, in `translation`: one segment for each segment, with the same times and `speaker`. `transcript` does not change. Also on `submit_transcribe_video`, on each video of a carousel, and on both clients.
+- **`translation_error`** (`error`, `message`), when the transcript could not be translated: the rest of the result is complete. New models: `TranscriptTranslation`, `TranslationError`.
+- **Direct links to files:** `video_url` also takes a direct link to a public audio or video file, such as `https://example.com/recordings/meeting.mp4`, in `transcribe_video` and `extract_video_data`, and to a video file in `watch_video`. This comes from the API: earlier versions of the SDK can use it too.
+- `openapi.json`: the current one.
 
 ## What's new in 5.5.0
 
