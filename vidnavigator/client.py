@@ -2207,6 +2207,208 @@ class VidNavigatorClient:
             include_usage=include_usage,
         ))
 
+    def search_instagram(
+        self,
+        *,
+        query: Optional[str] = None,
+        mode: str = "popular",
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramSearchResponse:
+        """List the popular Instagram reels of a keyword, right away (no job, no AI), one page per call.
+
+        ``data.posts`` holds the reels (:class:`~vidnavigator.models.InstagramPost`):
+        caption, date, views, likes, comments and creator. It is a short list,
+        usually fewer than 100 reels in all, rarely recent, and empty for many
+        keywords: try a shorter or more common word. To follow what is published
+        now, list the reels of a creator with :meth:`list_instagram_reels`.
+
+        Parameters
+        ----------
+        query:
+            Words to search, up to 200 characters. Required, except with *cursor*.
+        mode:
+            ``"popular"`` (the default): the reels Instagram puts forward for
+            these words.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next reels. The
+            words and the mode travel in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list.
+        :class:`~vidnavigator.ServerError` (502, ``instagram_unavailable``)
+        means Instagram did not answer: retry in a few minutes.
+        Raises ``ValueError`` when neither *query* nor *cursor* is given.
+        """
+        return self._call(_core.search_instagram(
+            query=query, mode=mode, cursor=cursor, include_usage=include_usage,
+        ))
+
+    def get_instagram_profile(
+        self,
+        *,
+        username: str,
+        include_usage: bool = False,
+    ) -> models.InstagramProfileResponse:
+        """Get one Instagram profile, right away, without AI: name, bio, links, followers, picture and highlights.
+
+        ``data.profile`` is an :class:`~vidnavigator.models.InstagramProfile`. A
+        private profile is given too, with ``private`` at ``True``: its posts and
+        reels cannot be listed. The number of posts of a profile is not available.
+
+        Parameters
+        ----------
+        username:
+            The username, ``@username`` or the address of the profile.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        A username with no profile raises :class:`~vidnavigator.NotFoundError`
+        (``profile_not_found``).
+        """
+        return self._call(_core.get_instagram_profile(
+            username=username, include_usage=include_usage,
+        ))
+
+    def list_instagram_posts(
+        self,
+        *,
+        username: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramPostsResponse:
+        """List the posts of a public Instagram profile, its pinned ones first, then the latest, without AI, 12 per call.
+
+        ``data.posts`` holds photos, carousels, videos and reels
+        (:class:`~vidnavigator.models.InstagramPost`) with their ``caption``,
+        ``hashtags`` and ``published_at_estimated``. This list has no views,
+        likes, comments or exact date: :meth:`list_instagram_reels` gives the
+        counts of the reels, :meth:`get_instagram_post` the likes, the number of
+        comments and the date of one post.
+
+        Parameters
+        ----------
+        username:
+            The username, ``@username`` or the address of the profile. Required,
+            except with *cursor*.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next posts. The
+            profile travels in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list. A private
+        profile raises :class:`~vidnavigator.AccessDeniedError`
+        (``profile_private``), a username with no profile
+        :class:`~vidnavigator.NotFoundError` (``profile_not_found``).
+        Raises ``ValueError`` when neither *username* nor *cursor* is given.
+        """
+        return self._call(_core.list_instagram_posts(
+            username=username, cursor=cursor, include_usage=include_usage,
+        ))
+
+    def list_instagram_reels(
+        self,
+        *,
+        username: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramReelsResponse:
+        """List the reels of a public Instagram profile, the latest first, without AI, 12 per call.
+
+        ``data.reels`` holds :class:`~vidnavigator.models.InstagramPost` objects
+        with their ``views``, ``likes``, ``comments`` and
+        ``published_at_estimated``. This list has no caption, length or exact
+        date: :meth:`get_instagram_post` gives them for one reel. The ``url`` of
+        a reel works with :meth:`transcribe_video`, :meth:`watch_video` and
+        :meth:`extract_video_data`.
+
+        Parameters
+        ----------
+        username:
+            The username, ``@username`` or the address of the profile. Required,
+            except with *cursor*.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next reels. The
+            profile travels in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list. A private
+        profile raises :class:`~vidnavigator.AccessDeniedError`
+        (``profile_private``), a username with no profile
+        :class:`~vidnavigator.NotFoundError` (``profile_not_found``).
+        Raises ``ValueError`` when neither *username* nor *cursor* is given.
+        """
+        return self._call(_core.list_instagram_reels(
+            username=username, cursor=cursor, include_usage=include_usage,
+        ))
+
+    def get_instagram_post(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.InstagramPostResponse:
+        """Get one public Instagram post or reel, right away, without AI.
+
+        ``data.post`` (:class:`~vidnavigator.models.InstagramPost`) has its
+        caption, exact date, likes, number of comments and creator, the address
+        of its video file and, for a carousel, each photo and video in
+        ``media``. The number of views is not available here:
+        :meth:`list_instagram_reels` gives it for the reels of a profile.
+
+        Parameters
+        ----------
+        url:
+            Address of the post or reel (``instagram.com/p/...`` or
+            ``instagram.com/reel/...``).
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        An address with no public post raises
+        :class:`~vidnavigator.NotFoundError` (``post_not_found``).
+        """
+        return self._call(_core.get_instagram_post(
+            url=url, include_usage=include_usage,
+        ))
+
+    def list_instagram_comments(
+        self,
+        *,
+        url: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramCommentsResponse:
+        """List the comments of a public Instagram post or reel, in Instagram's order, without AI, up to 24 per call.
+
+        ``data.comments`` holds :class:`~vidnavigator.models.InstagramComment`
+        objects, ``data.post`` the ``id``, ``shortcode`` and ``url`` of the post.
+        The replies to a comment are not available. Instagram counts them, and
+        the comments it hides, in the number of comments of a post: a whole list
+        can hold fewer.
+
+        Parameters
+        ----------
+        url:
+            Address of the post or reel, as in :meth:`get_instagram_post`.
+            Required, except with *cursor*.
+        cursor:
+            ``data.next_cursor`` of the previous call, for the next comments. The
+            post travels in it.
+        include_usage:
+            When True, the response includes a per-call ``usage`` block.
+
+        ``data.next_cursor`` is ``None`` at the end of the list. An address with
+        no public post raises :class:`~vidnavigator.NotFoundError`
+        (``post_not_found``).
+        Raises ``ValueError`` when neither *url* nor *cursor* is given.
+        """
+        return self._call(_core.list_instagram_comments(
+            url=url, cursor=cursor, include_usage=include_usage,
+        ))
+
     def search_files(
         self,
         *,

@@ -1336,6 +1336,92 @@ def list_facebook_comments(
     return _facebook("/facebook/comments", payload, include_usage, models.FacebookCommentsResponse)
 
 
+# ---------------------------------------------------------------------------
+# Instagram (no AI, answered at once)
+# ---------------------------------------------------------------------------
+
+# Instagram can take longer than the client's default timeout: it is raised to this for these calls only.
+INSTAGRAM_TIMEOUT = 90.0
+
+
+def _instagram(path: str, payload: Dict[str, Any], include_usage: bool, model_cls: Any) -> Request:
+    if include_usage:
+        payload["include_usage"] = True
+    return Request("POST", path, {"json_body": payload, "min_timeout": INSTAGRAM_TIMEOUT}, _model(model_cls))
+
+
+def search_instagram(
+    *,
+    query: Optional[str] = None,
+    mode: str = "popular",
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/instagram/search``. ``mode`` is sent with the words; a cursor already carries it."""
+    if not query and not cursor:
+        raise ValueError("Pass query, or the cursor of a previous call")
+    payload = _with_optional({}, query=query, mode=None if cursor else mode, cursor=cursor)
+    return _instagram("/instagram/search", payload, include_usage, models.InstagramSearchResponse)
+
+
+def get_instagram_profile(*, username: str, include_usage: bool = False) -> Request:
+    """``/instagram/profile``."""
+    return _instagram(
+        "/instagram/profile", {"username": username}, include_usage, models.InstagramProfileResponse,
+    )
+
+
+def _instagram_profile_list(path: str, username: Optional[str], cursor: Optional[str], include_usage: bool,
+                            model_cls: Any) -> Request:
+    if not username and not cursor:
+        raise ValueError("Pass username, or the cursor of a previous call")
+    return _instagram(path, _with_optional({}, username=username, cursor=cursor), include_usage, model_cls)
+
+
+def list_instagram_posts(
+    *,
+    username: Optional[str] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/instagram/posts``: the photos, carousels, videos and reels of a profile."""
+    return _instagram_profile_list(
+        "/instagram/posts", username, cursor, include_usage, models.InstagramPostsResponse,
+    )
+
+
+def list_instagram_reels(
+    *,
+    username: Optional[str] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/instagram/reels``: the reels of a profile, with their counts."""
+    return _instagram_profile_list(
+        "/instagram/reels", username, cursor, include_usage, models.InstagramReelsResponse,
+    )
+
+
+def get_instagram_post(*, url: str, include_usage: bool = False) -> Request:
+    """``/instagram/post``."""
+    return _instagram("/instagram/post", {"url": url}, include_usage, models.InstagramPostResponse)
+
+
+def list_instagram_comments(
+    *,
+    url: Optional[str] = None,
+    cursor: Optional[str] = None,
+    include_usage: bool = False,
+) -> Request:
+    """``/instagram/comments``: the comments of a post or a reel."""
+    if not url and not cursor:
+        raise ValueError("Pass url, or the cursor of a previous call")
+    return _instagram(
+        "/instagram/comments", _with_optional({}, url=url, cursor=cursor), include_usage,
+        models.InstagramCommentsResponse,
+    )
+
+
 def search_files(*, query: str, namespace_ids: Optional[List[str]] = None,
                  include_usage: bool = False) -> Request:
     payload = _with_optional({"query": query, "include_usage": include_usage}, namespace_ids=namespace_ids)

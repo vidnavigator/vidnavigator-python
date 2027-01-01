@@ -1417,6 +1417,95 @@ class AsyncVidNavigatorClient:
             include_usage=include_usage,
         ))
 
+    async def search_instagram(
+        self,
+        *,
+        query: Optional[str] = None,
+        mode: str = "popular",
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramSearchResponse:
+        """List the popular Instagram reels of a keyword, right away (no job, no AI), one page per call.
+
+        See :meth:`VidNavigatorClient.search_instagram`.
+        """
+        return await self._call(_core.search_instagram(
+            query=query, mode=mode, cursor=cursor, include_usage=include_usage,
+        ))
+
+    async def get_instagram_profile(
+        self,
+        *,
+        username: str,
+        include_usage: bool = False,
+    ) -> models.InstagramProfileResponse:
+        """Get one Instagram profile, right away, without AI: name, bio, links, followers, picture and highlights.
+
+        See :meth:`VidNavigatorClient.get_instagram_profile`.
+        """
+        return await self._call(_core.get_instagram_profile(
+            username=username, include_usage=include_usage,
+        ))
+
+    async def list_instagram_posts(
+        self,
+        *,
+        username: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramPostsResponse:
+        """List the posts of a public Instagram profile, its pinned ones first, then the latest, without AI, 12 per call.
+
+        See :meth:`VidNavigatorClient.list_instagram_posts`.
+        """
+        return await self._call(_core.list_instagram_posts(
+            username=username, cursor=cursor, include_usage=include_usage,
+        ))
+
+    async def list_instagram_reels(
+        self,
+        *,
+        username: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramReelsResponse:
+        """List the reels of a public Instagram profile, the latest first, without AI, 12 per call.
+
+        See :meth:`VidNavigatorClient.list_instagram_reels`.
+        """
+        return await self._call(_core.list_instagram_reels(
+            username=username, cursor=cursor, include_usage=include_usage,
+        ))
+
+    async def get_instagram_post(
+        self,
+        *,
+        url: str,
+        include_usage: bool = False,
+    ) -> models.InstagramPostResponse:
+        """Get one public Instagram post or reel, right away, without AI.
+
+        See :meth:`VidNavigatorClient.get_instagram_post`.
+        """
+        return await self._call(_core.get_instagram_post(
+            url=url, include_usage=include_usage,
+        ))
+
+    async def list_instagram_comments(
+        self,
+        *,
+        url: Optional[str] = None,
+        cursor: Optional[str] = None,
+        include_usage: bool = False,
+    ) -> models.InstagramCommentsResponse:
+        """List the comments of a public Instagram post or reel, in Instagram's order, without AI, up to 24 per call.
+
+        See :meth:`VidNavigatorClient.list_instagram_comments`.
+        """
+        return await self._call(_core.list_instagram_comments(
+            url=url, cursor=cursor, include_usage=include_usage,
+        ))
+
     async def search_files(
         self,
         *,
