@@ -2238,6 +2238,7 @@ class VidNavigatorClient:
         wait_for_completion: bool = False,
         namespace_ids: Optional[List[str]] = None,
         include_scenes: bool = False,
+        include_speakers: bool = False,
     ) -> Dict[str, Any]:
         """Upload an audio or video file.
 
@@ -2252,10 +2253,19 @@ class VidNavigatorClient:
         include_scenes: bool
             If *True*, what the file shows is analyzed as well (video files
             only). Follow ``file_info.scenes_status`` with :meth:`get_file`.
+        include_speakers: bool
+            If *True*, each segment of the transcript that :meth:`get_file`
+            returns has a ``speaker`` label (``A``, ``B``...); with its
+            *transcript_text*, the text has one line per speaker turn, each
+            starting with its label (``A: ...``). The label tells voices
+            apart, it does not identify people. When the speakers of the file
+            could not be told apart, its transcript comes without labels and
+            ``.data.speakers_error`` is set. The choice is made at the upload,
+            and :meth:`retry_file_processing` keeps it.
         """
         return self._call(_core.upload_file(
             file_path, wait_for_completion=wait_for_completion, namespace_ids=namespace_ids,
-            include_scenes=include_scenes,
+            include_scenes=include_scenes, include_speakers=include_speakers,
         ))
 
     def watch_file(self, file_id: str) -> models.FileScenesResponse:

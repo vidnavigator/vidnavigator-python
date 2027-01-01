@@ -1844,6 +1844,24 @@ except ScenesNotAvailableError as exc:
 
 What the scenes of a file are billed: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
 
+### Speakers of a file
+
+To know which voice says what in a file, pass `include_speakers=True` at the upload: each segment of its transcript then has a `speaker` label.
+
+```python
+result = client.upload_file("./interview.mp3", include_speakers=True, wait_for_completion=True)
+
+resp = client.get_file(result["file_id"])
+for segment in resp.data.transcript or []:
+    print(f"{segment.speaker}: {segment.text}")
+# A: Welcome back. Who is with us today?
+# B: Hi, thanks for having me.
+```
+
+The label tells voices apart, it does not identify people. With `get_file(file_id, transcript_text=True)`, the text has one line per speaker turn, each starting with its label (`A: ...`). When the speakers could not be told apart, the transcript comes without labels and `resp.data.speakers_error` is set (`speakers_not_available`).
+
+The choice is made at the upload, and `retry_file_processing` keeps it. To get the labels of a file uploaded without the option, upload it again.
+
 ### Retrieve a file and its transcript
 
 ```python
@@ -2053,6 +2071,12 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.5.0
+
+- **[Speaker labels](#speakers-of-a-file) on uploaded files:** `upload_file(..., include_speakers=True)` adds a `speaker` label (`A`, `B`...) to each segment of the transcript that `get_file` returns, to tell the voices of the file apart. It does not identify a person, and labels belong to one transcription: the same person can get another letter in another file. Designed for up to 8 speakers. The choice is made at the upload, and `retry_file_processing` keeps it. On both clients. The price of a transcription does not change.
+- **`speakers_error`** (`error`, `message`) on the result of `get_file`, when the speakers could not be told apart: the transcript then comes without labels.
+- `openapi.json`: this option added.
 
 ## What's new in 5.4.1
 

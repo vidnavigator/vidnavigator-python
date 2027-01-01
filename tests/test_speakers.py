@@ -1,13 +1,16 @@
-"""Unit tests for `include_speakers` on transcriptions and watched videos, sync and async clients (mocked HTTP)."""
+"""Unit tests for `include_speakers` on transcriptions, watched videos and uploaded files, sync and async clients
+(mocked HTTP)."""
 
 import asyncio
 import json
+import re
 from unittest.mock import patch
 
 import httpx
 import pytest
+import requests
 
-from vidnavigator import AsyncVidNavigatorClient, VidNavigatorClient
+from vidnavigator import AsyncVidNavigatorClient, BadRequestError, VidNavigatorClient
 from vidnavigator.models import (
     FileResponse,
     SpeakersError,
@@ -252,6 +255,155 @@ def test_watch_without_the_option_is_what_it_was(watch):
     assert [(s.text, s.start, s.end) for s in resp.data.transcript] == [
         ("Who is with us?", 0.0, 1.5), ("Hi.", 1.6, 2.0)]
     assert all(s.speaker is None for s in resp.data.transcript)
+    assert resp.data.speakers_error is None and resp.data.transcript_error is None
+
+
+# ---------------------------------------------------------------------------
+# Uploaded files
+# ---------------------------------------------------------------------------
+
+UPLOADED = {"status": "success", "file_id": "f1", "file_name": "interview.mp3", "file_status": "processing",
+            "data": {"file_info": {"id": "f1", "status": "processing"}}}
+FILE_INFO = {"id": "f1", "name": "interview.mp3", "status": "completed", "has_transcript": True}
+FILE_SPEAKERS_ERROR = {
+    "error": "speakers_not_available",
+    "message": "The speakers of this file could not be told apart. The transcript is returned without speaker labels.",
+}
+
+
+def form_fields(content_type, body):
+    """The text fields of a multipart body, as they leave (the file part is left out)."""
+    boundary = re.search("boundary=([^;]+)", content_type).group(1).encode()
+    fields = {}
+    for part in body.split(b"--" + boundary)[1:-1]:
+        head, value = part.strip(b"\r\n").split(b"\r\n\r\n", 1)
+        if b"filename=" not in head:
+            fields[re.search(b'name="([^"]+)"', head).group(1).decode()] = value.decode()
+    return fields
+
+
+def call_sync(answer, method, *args, status=200, **params):
+    """One direct call with the sync client: the HTTP request as it leaves, and the response."""
+    client = VidNavigatorClient(api_key="test_key", base_url=BASE)
+    sent = []
+
+    def send(request, **_):
+        sent.append(request)
+        response = requests.Response()
+        response.status_code = status
+        response._content = json.dumps(answer).encode()
+        return response
+
+    with patch.object(client.session, "send", side_effect=send):
+        try:
+            return sent, getattr(client, method)(*args, **params)
+        except BadRequestError as exc:
+            return sent, exc
+
+
+def call_async(answer, method, *args, status=200, **params):
+    """The same with the async client."""
+    sent = []
+
+    def api(request):
+        sent.append(request)
+        return httpx.Response(status, json=answer)
+
+    async def go():
+        http = httpx.AsyncClient(transport=httpx.MockTransport(api))
+        async with AsyncVidNavigatorClient(api_key="test_key", base_url=BASE, http_client=http) as client:
+            try:
+                return await getattr(client, method)(*args, **params)
+            except BadRequestError as exc:
+                return exc
+
+    return sent, asyncio.run(go())
+
+
+def uploaded_fields(request):
+    body = request.body if isinstance(request, requests.PreparedRequest) else request.content
+    return form_fields(request.headers["Content-Type"], body)
+
+
+both_file_clients = pytest.mark.parametrize("call", [call_sync, call_async], ids=["sync", "async"])
+
+
+@pytest.fixture
+def media(tmp_path):
+    path = tmp_path / "interview.mp3"
+    path.write_bytes(b"ID3fakeaudio")
+    return str(path)
+
+
+@both_file_clients
+def test_upload_sends_include_speakers_when_asked(call, media):
+    (request,), resp = call(UPLOADED, "upload_file", media, status=201, include_speakers=True)
+    assert request.method == "POST" and str(request.url) == f"{BASE}/upload/file"
+    assert uploaded_fields(request) == {"wait_for_completion": "false", "include_speakers": "true"}
+    assert resp["file_id"] == "f1"
+
+
+@both_file_clients
+@pytest.mark.parametrize("params", [{}, {"include_speakers": False}], ids=["left out", "False"])
+def test_upload_does_not_send_include_speakers_otherwise(call, media, params):
+    (request,), _ = call(UPLOADED, "upload_file", media, status=201, **params)
+    assert uploaded_fields(request) == {"wait_for_completion": "false"}
+
+
+@both_file_clients
+def test_upload_sends_include_speakers_beside_the_other_options(call, media):
+    (request,), _ = call(UPLOADED, "upload_file", media, status=201, wait_for_completion=True,
+                         namespace_ids=["ns1"], include_scenes=True, include_speakers=True)
+    assert uploaded_fields(request) == {
+        "wait_for_completion": "true", "namespace_ids": '["ns1"]', "include_scenes": "true",
+        "include_speakers": "true",
+    }
+
+
+@both_file_clients
+def test_upload_invalid_include_speakers_is_a_bad_request(call, media):
+    refusal = {"status": "error", "error": "invalid_include_speakers", "message": "include_speakers must be a boolean"}
+    _, exc = call(refusal, "upload_file", media, status=400, include_speakers=True)
+    assert isinstance(exc, BadRequestError)
+    assert exc.status_code == 400 and exc.error_code == "invalid_include_speakers"
+
+
+@both_file_clients
+def test_file_segments_carry_their_speaker(call):
+    answer = {"status": "success", "data": {"file_info": FILE_INFO, "transcript": LABELLED}}
+    (request,), resp = call(answer, "get_file", "f1")
+    assert request.method == "GET" and str(request.url).split("?")[0] == f"{BASE}/file/f1"
+    assert isinstance(resp, FileResponse)
+    assert [(s.speaker, s.text) for s in resp.data.transcript] == [("A", "Who is with us?"), ("B", "Hi.")]
+    assert resp.data.speakers_error is None and resp.data.transcript_error is None
+
+
+@both_file_clients
+def test_file_plain_text_keeps_one_line_per_turn(call):
+    text = "A: Who is with us?\nB: Hi."
+    answer = {"status": "success", "data": {"file_info": FILE_INFO, "transcript": text}}
+    _, resp = call(answer, "get_file", "f1", transcript_text=True)
+    assert resp.data.transcript == text
+
+
+@both_file_clients
+def test_file_speakers_error(call):
+    answer = {"status": "success", "data": {
+        "file_info": FILE_INFO, "transcript": PLAIN, "speakers_error": FILE_SPEAKERS_ERROR}}
+    _, resp = call(answer, "get_file", "f1")
+    assert resp.data.file_info.status == "completed"
+    assert isinstance(resp.data.speakers_error, SpeakersError)
+    assert resp.data.speakers_error.error == "speakers_not_available"
+    assert resp.data.speakers_error.message == FILE_SPEAKERS_ERROR["message"]
+    assert [(s.speaker, s.text) for s in resp.data.transcript] == [(None, "Who is with us?"), (None, "Hi.")]
+
+
+@both_file_clients
+def test_file_without_the_option_is_what_it_was(call):
+    answer = {"status": "success", "data": {"file_info": FILE_INFO, "transcript": PLAIN}}
+    _, resp = call(answer, "get_file", "f1")
+    assert [(s.text, s.start, s.end, s.speaker) for s in resp.data.transcript] == [
+        ("Who is with us?", 0.0, 1.5, None), ("Hi.", 1.6, 2.0, None)]
     assert resp.data.speakers_error is None and resp.data.transcript_error is None
 
 
