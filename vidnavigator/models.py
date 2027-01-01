@@ -884,6 +884,168 @@ class FacebookCommentedPost(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Instagram: objects as Instagram gives them (no AI analysis, no transcription)
+# ---------------------------------------------------------------------------
+
+
+class InstagramLink(BaseModel):
+    """A link of the bio of an Instagram profile."""
+
+    # None when its owner gave it no title.
+    title: Optional[str] = None
+    url: Optional[str] = None
+
+
+class InstagramHighlight(BaseModel):
+    """Stories kept on an Instagram profile."""
+
+    id: Optional[str] = None
+    title: Optional[str] = None
+    url: Optional[str] = None
+    thumbnail: Optional[str] = None
+
+
+class InstagramProfile(BaseModel):
+    """An Instagram profile. A field Instagram does not give for a profile is ``None``."""
+
+    # Instagram's numeric ID of the profile. It stays the same when the username changes.
+    id: Optional[str] = None
+    username: str
+    url: str
+    display_name: Optional[str] = Field(None, alias="display_name")
+    bio: Optional[str] = None
+    # The links of the bio.
+    links: List[InstagramLink] = Field(default_factory=list)
+    followers: Optional[int] = None
+    # Number of profiles it follows.
+    following: Optional[int] = None
+    # Instagram shows the verified badge.
+    verified: Optional[bool] = None
+    # True: its posts and reels cannot be listed.
+    private: Optional[bool] = None
+    # It stops working after a while: use it soon after the call.
+    profile_picture: Optional[str] = Field(None, alias="profile_picture")
+    # The stories kept on the profile.
+    highlights: List[InstagramHighlight] = Field(default_factory=list)
+
+    @_pre_validator("followers", "following")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+    @_pre_validator("links", "highlights")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class InstagramMedia(BaseModel):
+    """A photo or a video of an Instagram carousel."""
+
+    # "photo" or "video".
+    type: Optional[str] = None
+    # The photo, or the cover of the video. It stops working after a while, like ``video_url``.
+    thumbnail: Optional[str] = None
+    # Address of the video file (MP4).
+    video_url: Optional[str] = Field(None, alias="video_url")
+    # Length of the video in seconds.
+    duration: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    @_pre_validator("duration", "width", "height")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class InstagramPost(BaseModel):
+    """A public Instagram post or reel: no AI analysis, no transcription.
+
+    Instagram's lists do not all hold the same details: a field it does not give for a post is
+    ``None`` (``hashtags`` and ``media`` are empty lists).
+    """
+
+    # Instagram's numeric ID of the post.
+    id: Optional[str] = None
+    # The post's ID in its URL.
+    shortcode: str
+    url: str
+    # "reel", "video" (a video that is not a reel), "photo" or "carousel" (several photos or videos).
+    type: str
+    caption: Optional[str] = None
+    # Hashtags of the caption, without the "#".
+    hashtags: List[str] = Field(default_factory=list)
+    # The picture of the post, or the cover of its video. It stops working after a while, like ``video_url``.
+    thumbnail: Optional[str] = None
+    # Address of the video file (MP4), for a reel or a video.
+    video_url: Optional[str] = Field(None, alias="video_url")
+    # Length of the video in seconds.
+    duration: Optional[int] = None
+    # Number of photos and videos of a carousel.
+    media_count: Optional[int] = Field(None, alias="media_count")
+    # The photos and videos of a carousel, in order. Only from ``get_instagram_post``.
+    media: List[InstagramMedia] = Field(default_factory=list)
+    # When the post was published. Not in the lists of a profile, which have ``published_at_estimated``.
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    # Only in the lists of a profile: an estimate, usually a few minutes before the real date, and
+    # hours or days before for a post prepared in advance. ``get_instagram_post`` gives the exact one.
+    published_at_estimated: Optional[datetime] = Field(None, alias="published_at_estimated")
+    # Number of plays of the video.
+    views: Optional[int] = None
+    # None too when the creator hides it.
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    shares: Optional[int] = None
+    # The creator's username and display name.
+    creator: Optional[str] = None
+    creator_name: Optional[str] = Field(None, alias="creator_name")
+    creator_url: Optional[str] = Field(None, alias="creator_url")
+    creator_verified: Optional[bool] = Field(None, alias="creator_verified")
+    width: Optional[int] = None
+    height: Optional[int] = None
+
+    @_pre_validator("duration", "media_count", "views", "likes", "comments", "shares", "width", "height")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+    @_pre_validator("hashtags", "media")
+    @classmethod
+    def _lists(cls, v):
+        return [] if v is None else v
+
+
+class InstagramComment(BaseModel):
+    """A comment of an Instagram post. A field Instagram does not give for a comment is ``None``."""
+
+    id: str
+    # Empty when the comment has no text, or when Instagram does not show it.
+    text: str = ""
+    published_at: Optional[datetime] = Field(None, alias="published_at")
+    likes: Optional[int] = None
+    # The animated picture of the comment, when it is one.
+    gif_url: Optional[str] = Field(None, alias="gif_url")
+    # The author's username.
+    author: Optional[str] = None
+    author_url: Optional[str] = Field(None, alias="author_url")
+    author_verified: Optional[bool] = Field(None, alias="author_verified")
+
+    @_pre_validator("likes")
+    @classmethod
+    def _coerce_int_fields(cls, v):
+        return _coerce_optional_int(v)
+
+
+class InstagramCommentedPost(BaseModel):
+    """The post whose comments ``list_instagram_comments`` lists."""
+
+    id: Optional[str] = None
+    shortcode: Optional[str] = None
+    url: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
 # Async jobs (shared by /transcribe, /watch, /extract, /tweet/statement and TikTok)
 # ---------------------------------------------------------------------------
 
@@ -1949,6 +2111,99 @@ class FacebookCommentsResponse(BaseModel):
 
     status: str
     data: FacebookCommentsData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramSearchData(BaseModel):
+    query: str
+    mode: str
+    posts: List[InstagramPost] = Field(default_factory=list)
+    # Number of posts in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next ones; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class InstagramSearchResponse(BaseModel):
+    """The popular Instagram reels of a keyword (``search_instagram``)."""
+
+    status: str
+    data: InstagramSearchData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramProfileData(BaseModel):
+    profile: InstagramProfile
+
+
+class InstagramProfileResponse(BaseModel):
+    """One Instagram profile (``get_instagram_profile``)."""
+
+    status: str
+    data: InstagramProfileData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramPostsData(BaseModel):
+    username: str
+    posts: List[InstagramPost] = Field(default_factory=list)
+    # Number of posts in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next ones; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class InstagramPostsResponse(BaseModel):
+    """The posts of an Instagram profile, its pinned ones first (``list_instagram_posts``)."""
+
+    status: str
+    data: InstagramPostsData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramReelsData(BaseModel):
+    username: str
+    reels: List[InstagramPost] = Field(default_factory=list)
+    # Number of reels in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next ones; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class InstagramReelsResponse(BaseModel):
+    """The reels of an Instagram profile, the latest first (``list_instagram_reels``)."""
+
+    status: str
+    data: InstagramReelsData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramPostData(BaseModel):
+    post: InstagramPost
+
+
+class InstagramPostResponse(BaseModel):
+    """One Instagram post or reel (``get_instagram_post``)."""
+
+    status: str
+    data: InstagramPostData
+    usage: Optional[UsageBlock] = None
+
+
+class InstagramCommentsData(BaseModel):
+    post: InstagramCommentedPost
+    comments: List[InstagramComment] = Field(default_factory=list)
+    # Number of comments in this answer.
+    total_found: int = 0
+    # Send it as ``cursor`` for the next ones; None at the end of the list.
+    next_cursor: Optional[str] = Field(None, alias="next_cursor")
+
+
+class InstagramCommentsResponse(BaseModel):
+    """The comments of an Instagram post or reel, in Instagram's order (``list_instagram_comments``)."""
+
+    status: str
+    data: InstagramCommentsData
     usage: Optional[UsageBlock] = None
 
 

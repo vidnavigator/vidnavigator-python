@@ -16,6 +16,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 - **YouTube:** [Search results, live broadcasts and channel videos, without AI](#youtube-lists) · [One live and its chat](#youtube-live-info) · [Search with AI analysis (`analyze=True`)](#search-youtube) · [LIVE transcription](#youtube-live-transcription) · [LIVE watch](#youtube-live-watch)
 - **Snapchat:** [Search, hashtags, topics, trending, places, profiles and videos](#snapchat)
 - **Facebook:** [Search, posts of a page or a group, one post, comments](#facebook)
+- **Instagram:** [Profile, posts, reels, one post, comments, popular reels](#instagram)
 - **TikTok:** [Profile videos](#tiktok-profile-videos) · [Keyword search](#tiktok-keyword-search) · [LIVE search](#tiktok-live-search) · [LIVE room](#tiktok-live-room) · [LIVE transcription](#tiktok-live-transcription) · [LIVE watch](#tiktok-live-watch)
 - **Your own files:** [Semantic search](#semantic-search) · [File uploads](#file-uploads) · [Namespaces](#namespaces)
 - **Reference:** [Per-call usage](#per-call-usage) · [Usage & billing](#usage--billing) · [Error handling](#error-handling) · [Configuration](#configuration) · [Upgrading to 5.0](#whats-new-in-500) · [Upgrading to 4.0](#whats-new-in-400) · [Upgrading to 3.0](#upgrading-to-30) · [Upgrading from 1.x](#upgrading-from-1x)
@@ -36,6 +37,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 | Namespace organization and scoped search | -- | Yes |
 | Snapchat Spotlight videos, profiles and places, without AI | Yes | -- |
 | Facebook public posts (search, pages, groups) and their comments, without AI | Yes | -- |
+| Instagram profiles, their posts and reels, comments, and the popular reels of a keyword, without AI | Yes | -- |
 | TikTok profile videos, keyword search and LIVE search | Yes | -- |
 | TikTok and YouTube LIVE transcription in real time | Yes | -- |
 | TikTok and YouTube LIVE watch in real time: scenes, with the text on screen | Yes | -- |
@@ -161,6 +163,9 @@ for scene in resp.data.scenes:
 | Search Facebook's public posts by keyword | `search_facebook` | immediately |
 | List the posts of a Facebook page, public profile or public group | `list_facebook_posts` | immediately |
 | Get one Facebook post, or its comments with their replies | `get_facebook_post`, `list_facebook_comments` | immediately |
+| Get an Instagram profile, or list its posts or its reels | `get_instagram_profile`, `list_instagram_posts`, `list_instagram_reels` | immediately |
+| Get one Instagram post or reel, or its comments | `get_instagram_post`, `list_instagram_comments` | immediately |
+| Find the popular Instagram reels of a keyword | `search_instagram` | immediately |
 | List the videos of a YouTube channel | `list_youtube_channel_videos` | immediately |
 | Work with your own audio/video files | `upload_file`, then `get_file`, `watch_file`, `extract_file_data`, `search_files` | immediately |
 | Process **many** videos at once | the `submit_*` version of a job method | a job handle, right away |
@@ -1376,6 +1381,77 @@ Billing:
 
 ---
 
+## Instagram
+
+Six methods read Instagram's public content and answer in one call (no job, no AI). They do not analyse or transcribe anything.
+
+| Method | What it returns | Main parameters |
+|---|---|---|
+| `get_instagram_profile` | One profile: name, bio, links, followers, picture, highlights | `username` |
+| `list_instagram_reels` | The reels of a profile, the latest first, 12 per call, with their views, likes and comments | `username`, `cursor` |
+| `list_instagram_posts` | The photos, carousels, videos and reels of a profile, its pinned posts first, 12 per call, with their captions | `username`, `cursor` |
+| `get_instagram_post` | One post or reel: caption, exact date, likes, number of comments, video file, each photo and video of a carousel | `url` |
+| `list_instagram_comments` | The comments of a post or a reel, in Instagram's order, up to 24 per call | `url`, `cursor` |
+| `search_instagram` | The popular reels of a keyword, up to 24 per call | `query`, `cursor` |
+
+Every method takes its parameters by name, and `include_usage=True` to attach a per-call `usage` block. `username` is the username, `@username` or the address of the profile.
+
+Follow a creator: list the reels, and keep the `id`s you have seen.
+
+```python
+profile = client.get_instagram_profile(username="example_user").data.profile
+print(profile.display_name, profile.followers, profile.private)
+
+page = client.list_instagram_reels(username="example_user")
+reels = list(page.data.reels)
+
+while page.data.next_cursor and len(reels) < 50:
+    page = client.list_instagram_reels(cursor=page.data.next_cursor)  # the profile travels in the cursor
+    reels.extend(page.data.reels)
+
+for reel in reels:
+    print(reel.published_at_estimated, reel.views, reel.likes, reel.comments, reel.url)
+```
+
+One post with its details, and its comments:
+
+```python
+post = client.get_instagram_post(url="https://www.instagram.com/p/DExample123/").data.post
+print(post.published_at, post.likes, post.caption)
+for item in post.media:  # the photos and videos of a carousel
+    print(item.type, item.thumbnail, item.video_url)
+
+for comment in client.list_instagram_comments(url=post.url).data.comments:
+    print(comment.author, comment.likes, comment.text)
+```
+
+What a reel says and shows:
+
+```python
+said = client.transcribe_video(video_url=reels[0].url, transcript_text=True).data.transcript
+scenes = client.watch_video(video_url=reels[0].url).data.scenes
+```
+
+The popular reels of a keyword:
+
+```python
+for reel in client.search_instagram(query="football").data.posts:
+    print(reel.views, reel.creator, reel.caption)
+```
+
+- **Each list has its own details.** The views of a reel come from `list_instagram_reels` and `search_instagram`; captions from `list_instagram_posts`, `search_instagram` and `get_instagram_post`; the exact date (`published_at`) from `get_instagram_post` and `search_instagram`. A field Instagram does not give is `None`; `hashtags`, `media`, `links` and `highlights` are then empty lists.
+- **`published_at_estimated`**, in the two lists of a profile, is an estimate: usually a few minutes before the real date, and hours or days before for a post prepared in advance.
+- **Popular reels** are a short list, usually fewer than 100 in all, rarely recent, and empty for many keywords. To follow what is published now, list the reels of the creators you follow.
+- **Pages.** `data.next_cursor` is the `cursor` of the next call, and `None` at the end of the list.
+- **Not available:** the posts and reels of a private profile (`get_instagram_profile` gives the profile, with `private` at `True`), the replies to a comment, the number of posts of a profile.
+- `thumbnail`, `video_url` and `profile_picture` stop working after a while: use them soon after the call, and keep the `url` of the post.
+
+Errors: `NotFoundError` with `error_code` `"profile_not_found"` or `"post_not_found"`; `AccessDeniedError` with `"profile_private"` (the posts or reels of a private profile); `BadRequestError` with `"invalid_parameter"`, `"invalid_url"` or `"invalid_cursor"` (the cursor of another method, or an altered one); `ServerError` with `error_code == "instagram_unavailable"` (502) when Instagram does not answer: retry in a few minutes. A list without its `query`, `username` or `url` raises `ValueError` before anything is sent, unless you pass a `cursor`. The client waits up to 90 seconds for these calls, or longer if its `timeout` is longer. With the [async client](#async-client): `await client.list_instagram_reels(...)`, and the same for the five others.
+
+Billing: one request per call. `list_instagram_comments` is billed 1 `residential_request`; the five others 1 `standard_request`, or 1 `residential_request` for some calls: `include_usage=True` shows which. A call that fails is not charged, except the posts or the reels of a private profile (`profile_private`), billed one request. What each request costs: see the [documentation](https://docs.vidnavigator.com/api-reference/usage-costs).
+
+---
+
 ## TikTok Profile Videos
 
 `scrape_tiktok_profile` runs a [background job](#background-jobs) and returns every matching video, all pages merged:
@@ -1964,7 +2040,7 @@ client.delete_namespace("ns_abc123")
 
 Pass `include_usage=True` to see exactly which meters a call charged, how many credits were deducted, and (for AI features) how many LLM tokens were used.
 
-It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video`, `search_facebook`, `list_facebook_posts`, `get_facebook_post`, `list_facebook_comments`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
+It is supported by `get_transcript`, `transcribe_video`, `watch_video`, `extract_video_data`, `extract_file_data`, `search_youtube`, `list_youtube_search`, `list_youtube_live`, `list_youtube_channel_videos`, `get_youtube_live_info`, `search_snapchat`, `get_snapchat_hashtag_videos`, `get_snapchat_topic_videos`, `get_snapchat_trending_videos`, `get_snapchat_place_snaps`, `get_snapchat_profile`, `get_snapchat_video`, `search_facebook`, `list_facebook_posts`, `get_facebook_post`, `list_facebook_comments`, `search_instagram`, `get_instagram_profile`, `list_instagram_posts`, `list_instagram_reels`, `get_instagram_post`, `list_instagram_comments`, `search_files`, `get_tweet_statement`, `scrape_tiktok_profile`, `search_tiktok`, `get_tiktok_profile_scrape`, `get_tiktok_search`, and `job.result(include_usage=True)`. For background jobs, usage appears once the job is `completed`; failed jobs have all their charges reverted.
 
 ```python
 resp = client.search_youtube(query="react best practices", include_usage=True)
@@ -2044,8 +2120,8 @@ except VidNavigatorError as exc:
 | `AuthenticationError` | 401 | Missing or invalid API key |
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
-| `AccessDeniedError` | 403 | Insufficient permissions, or content that requires login or age verification |
-| `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), a [Facebook](#facebook) page, profile, group or post that does not exist or is not public (`source_not_found`, `source_not_public`, `post_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
+| `AccessDeniedError` | 403 | Insufficient permissions, content that requires login or age verification, or the posts and reels of a private [Instagram](#instagram) profile (`profile_private`) |
+| `NotFoundError` | 404 | Resource not found, including a [Snapchat](#snapchat) hashtag, topic, place, profile or video that does not exist (`hashtag_not_found`, `topic_not_found`, `place_not_found`, `profile_not_found`, `video_not_found`), a [Facebook](#facebook) page, profile, group or post that does not exist or is not public (`source_not_found`, `source_not_public`, `post_not_found`), an [Instagram](#instagram) profile or post that does not exist (`profile_not_found`, `post_not_found`), an unknown or expired job `task_id`, a YouTube channel that does not exist (`channel_not_found`), or no such [YouTube live](#youtube-live-info) or TikTok LIVE room (`live_not_found`) |
 | `ScenesNotAvailableError` | 409 | `include_scenes=True` on a file that has no scenes yet (check `.scenes_status`) |
 | `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) or a LIVE watch ([TikTok](#tiktok-live-watch) or [YouTube](#youtube-live-watch)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
@@ -2054,7 +2130,7 @@ except VidNavigatorError as exc:
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes, or already watches, as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
-| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later), did not answer a [Facebook](#facebook) call (502 `facebook_unavailable`, retry in a moment) or did not serve a live to [transcribe](#youtube-live-transcription) or to [watch](#youtube-live-watch) (502 `live_unavailable`) |
+| `ServerError` | 5xx | Unexpected server error, or YouTube did not answer a [YouTube list](#youtube-lists) or a [YouTube live info](#youtube-live-info) call (502 `youtube_unavailable`, retry later), did not answer a [Snapchat](#snapchat) call (502 `snapchat_unavailable`, retry later), did not answer a [Facebook](#facebook) call (502 `facebook_unavailable`, retry in a moment), did not answer an [Instagram](#instagram) call (502 `instagram_unavailable`, retry in a few minutes) or did not serve a live to [transcribe](#youtube-live-transcription) or to [watch](#youtube-live-watch) (502 `live_unavailable`) |
 | `TaskTimeoutError` | -- | A blocking call or `job.result()` hit its `timeout`. The job keeps running; resume with `.job` or `.task_id` |
 | `WebhookSignatureError` | -- | A webhook delivery failed signature or timestamp verification |
 | `VidNavigatorError` | -- | Base class for all errors, also raised for network failures |
@@ -2106,6 +2182,8 @@ One client can be reused for any number of calls. If you use threads, create one
 
 - **[Transcripts in another language](#translate-a-transcript):** `get_transcript(..., translate_to="fr")` and `transcribe_video(..., translate_to="fr")` also return the transcript in the language you choose, among 45, in `translation`: one segment for each segment, with the same times and `speaker`. `transcript` does not change. Also on `submit_transcribe_video`, on each video of a carousel, and on both clients.
 - **`translation_error`** (`error`, `message`), when the transcript could not be translated: the rest of the result is complete. New models: `TranscriptTranslation`, `TranslationError`.
+- **[Instagram](#instagram):** six methods on both clients, answered right away, without AI: `get_instagram_profile`, `list_instagram_reels` (with views, likes and comments), `list_instagram_posts`, `get_instagram_post`, `list_instagram_comments` and `search_instagram` (the popular reels of a keyword). The `url` of a reel goes to `transcribe_video`, `watch_video` or `extract_video_data`.
+- `AccessDeniedError` also covers `profile_private`, `NotFoundError` covers `profile_not_found` and `post_not_found` for Instagram, and `ServerError` `instagram_unavailable` (502).
 - **Direct links to files:** `video_url` also takes a direct link to a public audio or video file, such as `https://example.com/recordings/meeting.mp4`, in `transcribe_video` and `extract_video_data`, and to a video file in `watch_video`. This comes from the API: earlier versions of the SDK can use it too.
 - `openapi.json`: the current one.
 
