@@ -40,8 +40,9 @@ class TranscriptSegment(BaseModel):
     text: str
     start: float
     end: float
-    # Only on transcripts asked with ``include_speakers`` (transcriptions, watched videos): a label
-    # (``A``, ``B``...) that tells the voices of the video apart. It does not identify a person.
+    # Only on transcripts asked with ``include_speakers`` (transcriptions, watched videos, uploaded
+    # files), and on the files uploaded from the web app: a label (``A``, ``B``...) that tells the
+    # voices of the video or the file apart. It does not identify a person.
     speaker: Optional[str] = None
 
 
@@ -1955,6 +1956,9 @@ class FileResponseData(BaseModel):
     transcript: Optional[TranscriptOutput] = None
     # Set when the file is completed and ``transcript`` is empty: no sound, or nothing is said in it.
     transcript_error: Optional[WatchTranscriptError] = Field(None, alias="transcript_error")
+    # Only on a file uploaded with ``include_speakers``, or from the web app, when its speakers could
+    # not be told apart: ``transcript`` then comes without ``speaker`` labels.
+    speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
     scenes: Optional[List[VideoScene]] = None
     # The API sends it as ``file_info.frames_analyzed``; kept here for existing callers.
     frames_analyzed: Optional[int] = Field(None, alias="frames_analyzed")

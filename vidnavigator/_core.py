@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.4.1"
+USER_AGENT = "vidnavigator-python/5.5.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -250,6 +250,7 @@ def upload_file(
     wait_for_completion: bool = False,
     namespace_ids: Optional[List[str]] = None,
     include_scenes: bool = False,
+    include_speakers: bool = False,
 ) -> Request:
     if not os.path.isfile(file_path):
         raise FileNotFoundError(file_path)
@@ -258,6 +259,8 @@ def upload_file(
         data["namespace_ids"] = json.dumps(namespace_ids)
     if include_scenes:
         data["include_scenes"] = "true"
+    if include_speakers:
+        data["include_speakers"] = "true"
     content_type = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
     upload = Upload("file", file_path, os.path.basename(file_path), content_type)
     kwargs: Dict[str, Any] = {"data": data}

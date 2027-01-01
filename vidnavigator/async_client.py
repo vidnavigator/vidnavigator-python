@@ -273,11 +273,17 @@ class AsyncVidNavigatorClient:
         wait_for_completion: bool = False,
         namespace_ids: Optional[List[str]] = None,
         include_scenes: bool = False,
+        include_speakers: bool = False,
     ) -> Dict[str, Any]:
-        """Upload an audio or video file. ``include_scenes=True`` also analyzes what a video file shows."""
+        """Upload an audio or video file.
+
+        ``include_scenes=True`` also analyzes what a video file shows;
+        ``include_speakers=True`` adds a ``speaker`` label to each segment of
+        its transcript. See :meth:`VidNavigatorClient.upload_file`.
+        """
         return await self._call(_core.upload_file(
             file_path, wait_for_completion=wait_for_completion, namespace_ids=namespace_ids,
-            include_scenes=include_scenes,
+            include_scenes=include_scenes, include_speakers=include_speakers,
         ))
 
     async def watch_file(self, file_id: str) -> models.FileScenesResponse:
