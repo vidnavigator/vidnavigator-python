@@ -160,6 +160,7 @@ class VidNavigatorClient:
         metadata_only: bool = False,
         fallback_to_metadata: bool = False,
         transcript_text: bool = False,
+        translate_to: Optional[str] = None,
         include_usage: bool = False,
     ) -> models.TranscriptResponse:
         """Extract a transcript from any supported online video.
@@ -167,6 +168,9 @@ class VidNavigatorClient:
         The endpoint auto-detects the platform from *video_url* (YouTube, Vimeo,
         X/Twitter, TikTok, Facebook, Dailymotion, Loom, etc.). For Instagram, use
         :meth:`transcribe_video` (speech-to-text) instead.
+
+        *translate_to* also returns the transcript in another language, in
+        ``translation``: see :meth:`transcribe_video`.
 
         Set *include_usage* to receive a per-call ``usage`` block on the response.
         """
@@ -176,6 +180,7 @@ class VidNavigatorClient:
             metadata_only=metadata_only,
             fallback_to_metadata=fallback_to_metadata,
             transcript_text=transcript_text,
+            translate_to=translate_to,
             include_usage=include_usage,
         ))
 
@@ -186,6 +191,7 @@ class VidNavigatorClient:
         transcript_text: bool = False,
         all_videos: bool = False,
         include_speakers: Optional[bool] = None,
+        translate_to: Optional[str] = None,
         webhook_url: Optional[str] = None,
     ) -> Job:
         """Start a speech-to-text transcription job and return its handle immediately.
@@ -195,7 +201,8 @@ class VidNavigatorClient:
         :class:`~vidnavigator.models.TranscribeAllVideosResponse` when
         *all_videos* is True), or ``.status()`` to check on it.
 
-        *include_speakers* adds a ``speaker`` label to each segment: see
+        *include_speakers* adds a ``speaker`` label to each segment, and
+        *translate_to* also returns the transcript in another language: see
         :meth:`transcribe_video`.
 
         *webhook_url* is passed through to the API: it overrides your
@@ -207,6 +214,7 @@ class VidNavigatorClient:
             transcript_text=transcript_text,
             all_videos=all_videos,
             include_speakers=include_speakers,
+            translate_to=translate_to,
             webhook_url=webhook_url,
         ))
 
@@ -217,6 +225,7 @@ class VidNavigatorClient:
         transcript_text: bool = False,
         all_videos: bool = False,
         include_speakers: Optional[bool] = None,
+        translate_to: Optional[str] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
@@ -235,6 +244,13 @@ class VidNavigatorClient:
         video could not be told apart, its transcript comes without labels and
         ``speakers_error`` is set next to it.
 
+        With *translate_to* (a 2-letter code, such as ``"fr"``), the transcript
+        also comes in that language, in ``translation``: one segment for each
+        segment, with the same times and ``speaker``, or one text with
+        *transcript_text*. ``transcript`` stays in the language of the video.
+        When it could not be translated, ``translation_error`` is set instead,
+        and the rest of the result is complete.
+
         Raises :class:`~vidnavigator.TaskTimeoutError` (carrying the
         ``task_id``) if the job is still running after *timeout* seconds.
         """
@@ -243,6 +259,7 @@ class VidNavigatorClient:
             transcript_text=transcript_text,
             all_videos=all_videos,
             include_speakers=include_speakers,
+            translate_to=translate_to,
             webhook_url=webhook_url,
         )
         return job.result(timeout=timeout, include_usage=include_usage)

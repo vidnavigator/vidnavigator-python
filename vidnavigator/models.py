@@ -190,6 +190,29 @@ class SpeakersError(BaseModel):
     message: Optional[str] = None
 
 
+class TranscriptTranslation(BaseModel):
+    """A transcript in the language asked with ``translate_to``."""
+
+    language: Optional[str] = None
+    # The main language of the video, ``None`` when it could not be told. When it is the language
+    # asked, ``transcript`` holds the words of the video as they are.
+    source_language: Optional[str] = Field(None, alias="source_language")
+    # One segment for each segment of the original, with the same times and ``speaker``, or one
+    # text with ``transcript_text=True``.
+    transcript: Optional[TranscriptOutput] = None
+
+
+class TranslationError(BaseModel):
+    """Why a transcript asked with ``translate_to`` has no ``translation``.
+
+    ``translation_not_available`` (it could not be translated this time) or
+    ``insufficient_credits``.
+    """
+
+    error: Optional[str] = None
+    message: Optional[str] = None
+
+
 class CarouselVideoResult(BaseModel):
     index: Optional[int] = None
     status: Optional[str] = None
@@ -200,6 +223,9 @@ class CarouselVideoResult(BaseModel):
     # Only with ``include_speakers``, when the speakers of this video could not be told apart:
     # ``transcript`` then comes without ``speaker`` labels.
     speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
+    # Only with ``translate_to``: the transcript in that language or, when it could not be translated, why.
+    translation: Optional[TranscriptTranslation] = None
+    translation_error: Optional[TranslationError] = Field(None, alias="translation_error")
     error: Optional[str] = None
     message: Optional[str] = None
 
@@ -1603,6 +1629,9 @@ class TranscriptData(BaseModel):
     # Transcriptions asked with ``include_speakers`` only, when the speakers of the video could not be
     # told apart: ``transcript`` then comes without ``speaker`` labels.
     speakers_error: Optional[SpeakersError] = Field(None, alias="speakers_error")
+    # Only with ``translate_to``: the transcript in that language or, when it could not be translated, why.
+    translation: Optional[TranscriptTranslation] = None
+    translation_error: Optional[TranslationError] = Field(None, alias="translation_error")
 
 
 class TranscriptResponse(BaseModel):

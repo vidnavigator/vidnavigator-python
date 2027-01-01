@@ -148,15 +148,17 @@ class AsyncVidNavigatorClient:
         metadata_only: bool = False,
         fallback_to_metadata: bool = False,
         transcript_text: bool = False,
+        translate_to: Optional[str] = None,
         include_usage: bool = False,
     ) -> models.TranscriptResponse:
-        """Extract the captions of any supported online video."""
+        """Extract the captions of any supported online video. See :meth:`VidNavigatorClient.get_transcript`."""
         return await self._call(_core.get_transcript(
             video_url=video_url,
             language=language,
             metadata_only=metadata_only,
             fallback_to_metadata=fallback_to_metadata,
             transcript_text=transcript_text,
+            translate_to=translate_to,
             include_usage=include_usage,
         ))
 
@@ -167,6 +169,7 @@ class AsyncVidNavigatorClient:
         transcript_text: bool = False,
         all_videos: bool = False,
         include_speakers: Optional[bool] = None,
+        translate_to: Optional[str] = None,
         webhook_url: Optional[str] = None,
     ) -> AsyncJob:
         """Start a speech-to-text job and return its handle immediately."""
@@ -175,6 +178,7 @@ class AsyncVidNavigatorClient:
             transcript_text=transcript_text,
             all_videos=all_videos,
             include_speakers=include_speakers,
+            translate_to=translate_to,
             webhook_url=webhook_url,
         ))
 
@@ -185,6 +189,7 @@ class AsyncVidNavigatorClient:
         transcript_text: bool = False,
         all_videos: bool = False,
         include_speakers: Optional[bool] = None,
+        translate_to: Optional[str] = None,
         include_usage: bool = False,
         webhook_url: Optional[str] = None,
         timeout: Optional[float] = DEFAULT_JOB_TIMEOUT,
@@ -198,6 +203,7 @@ class AsyncVidNavigatorClient:
             transcript_text=transcript_text,
             all_videos=all_videos,
             include_speakers=include_speakers,
+            translate_to=translate_to,
             webhook_url=webhook_url,
         )
         return await job.result(timeout=timeout, include_usage=include_usage)
