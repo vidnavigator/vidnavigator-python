@@ -2452,23 +2452,37 @@ class VidNavigatorClient:
     # Uploads ----------------------------------------------------------------------
     def upload_file(
         self,
-        file_path: str,
+        file_path: Optional[str] = None,
         *,
+        source_url: Optional[str] = None,
         wait_for_completion: bool = False,
         namespace_ids: Optional[List[str]] = None,
         include_scenes: bool = False,
         include_speakers: bool = False,
     ) -> Dict[str, Any]:
-        """Upload an audio or video file.
+        """Upload an audio or video file: a local file, or the link to one.
 
         Parameters
         ----------
-        file_path: str
-            Path to the local file.
+        file_path: Optional[str]
+            Path to the local file. Pass exactly one of *file_path* and
+            *source_url*: ``ValueError`` is raised before anything is sent
+            otherwise.
+        source_url: Optional[str]
+            The link of a public audio or video file, in place of
+            *file_path*. It must lead to the file itself, without a sign-in,
+            and stay valid while the file is ``processing``; for the page of a
+            video on a platform, use :meth:`transcribe_video` or
+            :meth:`watch_video`. The other options work the same. A link that
+            clearly gives no file raises :class:`~vidnavigator.BadRequestError`
+            (``source_url_unavailable``, ``unsupported_url``...). When that is
+            only found out later, the file ends as ``failed`` and
+            ``file_info.error_message`` says why;
+            :meth:`retry_file_processing` tries the link again.
         wait_for_completion: bool
             If *True*, the call will wait until processing finishes before returning.
         namespace_ids: Optional[List[str]]
-            Namespace IDs to assign (sent as a JSON array string per API spec).
+            Namespace IDs to assign.
         include_scenes: bool
             If *True*, what the file shows is analyzed as well (video files
             only). Follow ``file_info.scenes_status`` with :meth:`get_file`.
@@ -2483,8 +2497,8 @@ class VidNavigatorClient:
             and :meth:`retry_file_processing` keeps it.
         """
         return self._call(_core.upload_file(
-            file_path, wait_for_completion=wait_for_completion, namespace_ids=namespace_ids,
-            include_scenes=include_scenes, include_speakers=include_speakers,
+            file_path, source_url=source_url, wait_for_completion=wait_for_completion,
+            namespace_ids=namespace_ids, include_scenes=include_scenes, include_speakers=include_speakers,
         ))
 
     def watch_file(self, file_id: str) -> models.FileScenesResponse:

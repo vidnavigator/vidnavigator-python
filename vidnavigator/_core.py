@@ -19,7 +19,7 @@ from .exceptions import PaymentRequiredError, VidNavigatorError
 from . import models
 
 DEFAULT_BASE_URL = "https://api.vidnavigator.com/v1"
-USER_AGENT = "vidnavigator-python/5.6.0"
+USER_AGENT = "vidnavigator-python/5.7.0"
 API_KEY_ENV_VAR = "VIDNAVIGATOR_API_KEY"
 
 DateLike = Union[str, date, datetime]
@@ -250,27 +250,35 @@ UPLOAD_WAIT_TIMEOUT = 960.0
 
 
 def upload_file(
-    file_path: str,
+    file_path: Optional[str] = None,
     *,
+    source_url: Optional[str] = None,
     wait_for_completion: bool = False,
     namespace_ids: Optional[List[str]] = None,
     include_scenes: bool = False,
     include_speakers: bool = False,
 ) -> Request:
+    """Multipart with the file, or a JSON body with the link to it (``source_url``)."""
+    _check_exactly_one(file_path=file_path, source_url=source_url)
+    fields: Dict[str, Any] = {"wait_for_completion": bool(wait_for_completion)}
+    if namespace_ids is not None:
+        fields["namespace_ids"] = namespace_ids
+    if include_scenes:
+        fields["include_scenes"] = True
+    if include_speakers:
+        fields["include_speakers"] = True
+    kwargs: Dict[str, Any] = {"min_timeout": UPLOAD_WAIT_TIMEOUT} if wait_for_completion else {}
+    if source_url:
+        kwargs["json_body"] = {"source_url": source_url, **fields}
+        return Request("POST", "/upload/file", kwargs)
+
     if not os.path.isfile(file_path):
         raise FileNotFoundError(file_path)
-    data: Dict[str, Any] = {"wait_for_completion": "true" if wait_for_completion else "false"}
     if namespace_ids is not None:
-        data["namespace_ids"] = json.dumps(namespace_ids)
-    if include_scenes:
-        data["include_scenes"] = "true"
-    if include_speakers:
-        data["include_speakers"] = "true"
+        fields["namespace_ids"] = json.dumps(namespace_ids)
+    kwargs["data"] = _bool_form(fields)
     content_type = mimetypes.guess_type(file_path)[0] or "application/octet-stream"
     upload = Upload("file", file_path, os.path.basename(file_path), content_type)
-    kwargs: Dict[str, Any] = {"data": data}
-    if wait_for_completion:
-        kwargs["min_timeout"] = UPLOAD_WAIT_TIMEOUT
     return Request("POST", "/upload/file", kwargs, upload=upload)
 
 

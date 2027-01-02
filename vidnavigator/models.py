@@ -97,6 +97,8 @@ class FileInfo(BaseModel):
     original_file_date: Optional[str] = Field(None, alias="original_file_date")
     has_transcript: Optional[bool] = Field(None, alias="has_transcript")
     error_message: Optional[str] = Field(None, alias="error_message")
+    # The link the file was given as (``source_url`` of ``upload_file``). None for a file that was uploaded.
+    source_url: Optional[str] = Field(None, alias="source_url")
     namespace_ids: Optional[List[str]] = Field(None, alias="namespace_ids")
     namespaces: Optional[List[NamespaceRef]] = None
     # Where the scene analysis of the file stands: "none" (never asked for),
