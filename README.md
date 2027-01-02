@@ -64,7 +64,7 @@ The official Python client for the [VidNavigator Developer API](https://docs.vid
 
 > **Transcript** = fast extraction of the platform's own captions, via `get_transcript`. **Transcribe** = speech-to-text by AI models, via `transcribe_video`. Use it when captions are unavailable. **Watch** = what the video shows, scene by scene, next to its transcript, via `watch_video`.
 
-A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed as `video_url`, like the URL of any other video. `extract_video_data` takes it too.
+A direct link to a file, such as `https://example.com/recordings/meeting.mp4`, is passed as `video_url`, like the URL of any other video. `extract_video_data` takes it too. To have the file among [your own files](#upload-from-a-link), give its link to `upload_file` instead.
 
 **Supported upload formats:** mp4, webm, mov, avi, wmv, flv, mkv, m4a, mp3, mpeg, mpga, wav.
 
@@ -1911,6 +1911,21 @@ print(result["file_status"])  # "completed"
 
 With `wait_for_completion=False` (the default), the upload returns immediately and processing continues in the background. Check `get_file(file_id).data.file_info.status` until it is `"completed"`.
 
+### Upload from a link
+
+When the file is already online, give its link in place of the file:
+
+```python
+result = client.upload_file(source_url="https://example.com/recordings/meeting.mp4")
+file_id = result["file_id"]
+```
+
+It becomes one of your files, processed like one sent from your computer, and the other options of `upload_file` work the same. Pass a path or a link, not both.
+
+The link must lead to the file itself, without a sign-in, and stay valid while the file is `"processing"`. The page of a video on YouTube, TikTok or another platform is not a file: use `transcribe_video` or `watch_video` for it.
+
+A link that clearly gives no file raises `BadRequestError`, and its `error_code` says why: `invalid_url`, `unsupported_url`, `source_url_unavailable`, `invalid_file_type` or `file_too_large`. When that is only found out later, the file ends as `"failed"` and `file_info.error_message` says why; `retry_file_processing(file_id)` tries the link again.
+
 ### Scenes of a file
 
 What a video file shows is analyzed once and kept with the file. Ask for it at upload, or later for a file that is already there with `watch_file` (`POST /v1/watch/file`):
@@ -2116,7 +2131,7 @@ except VidNavigatorError as exc:
 
 | Exception | Status | When |
 |---|---|---|
-| `BadRequestError` | 400 | Invalid parameters or schema |
+| `BadRequestError` | 400 | Invalid parameters or schema, or a [link](#upload-from-a-link) that gives no file (`source_url_unavailable`, `unsupported_url`, `file_too_large`...) |
 | `AuthenticationError` | 401 | Missing or invalid API key |
 | `PaymentRequiredError` | 402 | Any 402. Its two subclasses below say which one |
 | `InsufficientCreditsError` | 402 | Not enough credits (`insufficient_credits`); upgrade or top up. A `PaymentRequiredError`, from 3.1.0 |
@@ -2126,7 +2141,7 @@ except VidNavigatorError as exc:
 | `LiveEndedError` | 409 | A LIVE transcription ([TikTok](#tiktok-live-transcription) or [YouTube](#youtube-live-transcription)) or a LIVE watch ([TikTok](#tiktok-live-watch) or [YouTube](#youtube-live-watch)) asked on a LIVE that is not on air (`live_ended`) |
 | `StorageQuotaExceededError` | 402 | The storage of the plan is full (`storage_quota_exceeded`, on upload). A `PaymentRequiredError`, from 3.0.2 |
 | `RateLimitExceededError` | 429 | Too many requests (`rate_limit_exceeded`): see the [rate limits](https://docs.vidnavigator.com/api-reference/rate-limiting) |
-| `TooManyActiveJobsError` | 429 | Too many background jobs already running. Subclass of `RateLimitExceededError`. |
+| `TooManyActiveJobsError` | 429 | Too many background jobs already running, or too many files given as [links](#upload-from-a-link) still on their way (`too_many_active_jobs`): call again once one is finished. Subclass of `RateLimitExceededError`. |
 | `TooManyActiveSessionsError` | 429 | Your organization already transcribes, or already watches, as many LIVEs at once as it may, TikTok and YouTube together (`too_many_active_sessions`). Not a `RateLimitExceededError`: waiting and calling again does not help, a session has to end first |
 | `GeoRestrictedError` | 451 | Content unavailable in your region |
 | `SystemOverloadError` | 503 | Temporary overload (check `.retry_after_seconds`) |
@@ -2177,6 +2192,13 @@ with VidNavigatorClient() as client:
 One client can be reused for any number of calls. If you use threads, create one client per thread. For asyncio code, use [`AsyncVidNavigatorClient`](#async-client).
 
 ---
+
+## What's new in 5.7.0
+
+- **[Upload from a link](#upload-from-a-link):** `upload_file(source_url="https://example.com/recordings/meeting.mp4")` takes the link of a public audio or video file in place of the file. It becomes one of your files, with the same options and the same result as a file sent from your computer. `file_path` is now optional: pass exactly one of the two, or a `ValueError` is raised before anything is sent. On both clients.
+- **`source_url`** on `FileInfo`: the link the file was given as, `None` for a file that was uploaded.
+- `BadRequestError` also covers a link that gives no file (`source_url_unavailable`, `unsupported_url`, `invalid_url`, `invalid_file_type`, `file_too_large`), and `TooManyActiveJobsError` too many files given as links still on their way.
+- `openapi.json`: this option added.
 
 ## What's new in 5.6.0
 

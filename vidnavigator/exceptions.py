@@ -54,7 +54,9 @@ class RateLimitExceededError(VidNavigatorError):
 class TooManyActiveJobsError(RateLimitExceededError):
     """Raised when a job submit is rejected (HTTP 429) because too many jobs are already running.
 
-    No task is created; retry once some of your running jobs finish.
+    No task is created; retry once some of your running jobs finish. Also raised by
+    ``upload_file(source_url=...)``, and by ``retry_file_processing`` for a file given as a link,
+    when too many files given as links are still on their way: retry once one of them has arrived.
     """
 
 

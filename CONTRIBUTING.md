@@ -26,6 +26,7 @@ vidnavigator-python/
     test_tiktok_webhooks.py    # TikTok jobs, webhook_url pass-through, new filters
     test_watch.py              # Watch: submit, job, blocking call, sync and async clients
     test_speakers.py           # include_speakers on transcriptions, watched videos and uploaded files: what is sent, speaker labels, speakers_error, both clients
+    test_upload_from_link.py   # upload_file(source_url=...): what is sent, a file and a link refused together, the errors of a link, both clients
     test_translation.py        # translate_to on captions and transcriptions: what is sent, translation, translation_error, both clients
     test_live_transcription.py # TikTok LIVE transcription: sessions, the event stream (parsing, reconnection), polling
     test_live_watch.py         # TikTok and YouTube LIVE watch: sessions, scenes, the event stream, polling, webhooks, both clients
